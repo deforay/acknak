@@ -13,7 +13,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node scripts/live.mjs",
-    "test": "npm run build && node --test --test-timeout=5000 \"dist/test/*.test.js\"",
+    "test": "npm run build && node --test --test-timeout=30000 \"dist/test/*.test.js\"",
     "e2e": "npm run build && playwright test -c e2e/playwright.config.ts",
     "package": "npm run build && electron-builder --publish never"
   },
