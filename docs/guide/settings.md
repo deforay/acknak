@@ -35,7 +35,7 @@ AckNak does not support serial connections (RS232).
 
 | Setting | Meaning | At first |
 |---|---|---|
-| **The analyzer** | **Sends Results** or **Asks for Orders**. Only with ASTM. | Sends Results |
+| **The analyzer** | **Sends Results** or **Asks for Orders**. | Sends Results |
 | **Test** | Shows when the analyzer type has more than one test | The first test |
 | **Result** | Choose a result from the list, or type your own | The first result |
 | **First sample ID** | With more than one sample, AckNak counts up from here | `SIM-0001` |

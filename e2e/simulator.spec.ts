@@ -421,6 +421,34 @@ test('a host gives the test orders that an analyzer asks for, and keeps them aft
   await expect(page.getByRole('button', { name: 'Send Orders' })).toBeDisabled();
 });
 
+test('a host with HL7 answers the question of an analyzer with the test orders', async () => {
+  const port = await freePort();
+  await add('Host', '', port, { role: 'Host (LIS)', protocol: 'hl7' });
+  await power('Host');
+  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await page.getByLabel('Sample ID', { exact: true }).fill('S-88');
+  await page.getByLabel('Test codes').fill('70241-5^HIV^LN, HBV');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Test orders' })).toContainText('S-88');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await add('Alinity', 'abbott-alinity-m', port);
+  await power('Alinity');
+  await expect(page.locator('.device.connected')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('radio', { name: 'Asks for Orders' }).check();
+  await expect(page.locator('#kind-help')).toContainText('QBP^Q11');
+  await page.getByLabel('First sample ID').fill('S-88');
+  await page.getByRole('button', { name: 'Create Message' }).click();
+  await expect(message()).toHaveValue(/QPD\|WOS\^Work Order Step\^IHELAW\|[^|]+\|S-88\n/);
+  await expect(page.locator('#problems li')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(conversation()).toContainText('The analyzer received orders: S-88 (70241-5, HBV).');
+
+  await device('Host').getByRole('button', { name: 'Host', exact: true }).click();
+  await expect(conversation()).toContainText('The analyzer accepted the message.');
+});
+
 test('another instrument sends the older HL7 type, and a host changes to it with one click', async () => {
   const port = await freePort();
   await add('Host', '', port, { role: 'Host (LIS)', protocol: 'astm-checksum' });

@@ -60,6 +60,7 @@ export function withoutPersonalData(text: string): string {
       case 'SAC': madeUp(fields[3] ?? ''); break;
       case 'O': madeUp(fields[2] ?? ''); madeUp(fields[3] ?? ''); clear(10, 16); break;
       case 'Q': [fields[2], fields[3]].forEach(field => field?.split(/[\\@^]/).filter(part => part.toUpperCase() !== 'ALL').forEach(madeUp)); clear(8, 9); break;
+      case 'QPD': madeUp(fields[3] ?? ''); madeUp(fields[9] ?? ''); break;
       case 'P': case 'PID': from(2); break;
       case 'NK1': case 'PD1': case 'PV1': case 'PV2': case 'GT1': case 'IN1': from(1); break;
       case 'OBR': madeUp(fields[2] ?? ''); madeUp(fields[3] ?? ''); clear(10, 16, 28, 32, 33, 34, 35); break;
@@ -77,7 +78,7 @@ export function withoutPersonalData(text: string): string {
   const anyId = new RegExp(`(?<![A-Za-z0-9])(?:${ids.map(id => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![A-Za-z0-9])`, 'g');
   return cleaned.split('\n').map(line => line.split('|').map((field, index) => {
     // Short numbers are also positions and counts. Change those only where the ID stands.
-    const holdsId = /^(SPM|SAC|OBR|O|Q)\|/.test(line) && (index === 2 || index === 3);
+    const holdsId = /^(SPM|SAC|OBR|QPD|O|Q)\|/.test(line) && (index === 2 || index === 3);
     return field.replace(anyId, id => holdsId || (index > 1 && id.length > 4) ? replacements.get(id)! : id);
   }).join('|')).join('\n');
 }

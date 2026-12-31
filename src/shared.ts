@@ -79,7 +79,7 @@ export interface SimulatorApi {
   send(id: string, text: string, exact: boolean, how: HowToSend): Promise<SendOutcome>;
   sample(type: string, protocol: Protocol, request: { sampleId: string; count: number; test: string; result: string; time: number; messageType: MessageType }): Promise<string>;
   /** The message of an analyzer that asks for test orders. */
-  request(sampleId: string, count: number): Promise<string>;
+  request(protocol: Protocol, sampleId: string, count: number): Promise<string>;
   /** A host sends all its orders, although the analyzer did not ask. */
   sendOrders(id: string): Promise<SendOutcome>;
   check(text: string, protocol: Protocol): Promise<{ problems: string[]; framed: boolean }>;

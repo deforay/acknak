@@ -133,7 +133,7 @@ function select(instrument: InstrumentSettings | undefined): void {
   byId('message-title').textContent = host ? 'Received' : 'Message';
   for (const id of ['create', 'open', 'clean', 'how', 'send']) byId(id).hidden = host;
   for (const id of ['received', 'answer']) byId(id).hidden = !host;
-  byId('orders').hidden = !host || instrument.protocol === 'hl7';
+  byId('orders').hidden = !host;
   text.readOnly = host;
   text.placeholder = host ? 'Waiting for a message from an analyzer.' : 'Select Create to make a message, or type or paste your own message here.';
   byId('checksum').hidden = instrument.protocol === 'hl7';
@@ -672,6 +672,7 @@ const creating = byId<HTMLDialogElement>('creating');
 function showKind(): void {
   const asks = chosen('kind') === 'request';
   byId('kind-help').hidden = !asks;
+  byId('kind-help-hl7').hidden = selected!.protocol !== 'hl7';
   byId('test-field').hidden = asks || typeOf(selected!.type).tests.length < 2;
   byId('result-field').hidden = byId('time-field').hidden = asks;
   // An empty field that is hidden must not stop the form
@@ -679,15 +680,12 @@ function showKind(): void {
 }
 document.querySelectorAll('input[name=kind]').forEach(field => field.addEventListener('change', showKind));
 byId('create').addEventListener('click', () => {
-  // AckNak exchanges orders with ASTM only
-  byId('kind-field').hidden = selected!.protocol === 'hl7';
-  if (selected!.protocol === 'hl7') choose('kind', 'results');
   showKind();
   creating.showModal();
 });
 byId('create-cancel').addEventListener('click', () => creating.close());
 byId('sample').addEventListener('submit', async () => {
-  if (chosen('kind') === 'request') setMessage(await simulator.request(byId('sample-id').value.trim(), Number(byId('count').value)));
+  if (chosen('kind') === 'request') setMessage(await simulator.request(selected!.protocol, byId('sample-id').value.trim(), Number(byId('count').value)));
   else await createMessage();
 });
 byId<HTMLSelectElement>('test').addEventListener('change', showResults);

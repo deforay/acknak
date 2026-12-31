@@ -3,7 +3,19 @@ import { sampleIdAfter } from './samples';
 import { linesOf, stampOf } from './wire';
 
 /** What an analyzer asks for: the samples, or all orders that the host has. */
-export interface Requested { all: boolean; samples: string[][]; name: string }
+export interface Requested {
+  all: boolean;
+  samples: string[][];
+  name: string;
+  /** Of HL7: the QPD segment and the version of the question, because the answer repeats them */
+  query?: string[];
+  version?: string;
+}
+
+/** The IDs of samples that follow each other. */
+export function sampleIds(first: string, count: number): string[] {
+  return Array.from({ length: Math.max(1, Math.min(200, Math.trunc(count) || 1)) }, (_, index) => sampleIdAfter(first, index));
+}
 
 /** A list for the conversation. A very long one shows only its start. */
 export function shortList(items: string[]): string {
@@ -53,8 +65,8 @@ export function orderedIn(text: string): Order[] {
 const header = () => String.raw`H|\^&|||ACKNAK|||||||P|1|${stampOf(new Date())}`;
 
 /** One O record for each test. As an answer, the message also says when there is no order. */
-export function orderMessage(orders: Order[], kind: 'new' | 'answer'): string {
-  const [action, report, end] = kind === 'new' ? ['N', 'O', 'N'] : ['A', 'Q', orders.length ? 'F' : 'I'];
+export function orderMessage(orders: Order[], asked?: Requested): string {
+  const [action, report, end] = asked ? ['A', 'Q', orders.length ? 'F' : 'I'] : ['N', 'O', 'N'];
   return [
     header(),
     ...orders.flatMap(({ sampleId, tests }, index) => [
@@ -66,7 +78,7 @@ export function orderMessage(orders: Order[], kind: 'new' | 'answer'): string {
 }
 
 /** The question of an analyzer: which tests must it do for these samples? */
-export function requestMessage(sampleId: string, count: number): string {
-  const samples = Array.from({ length: Math.max(1, Math.min(200, Math.trunc(count) || 1)) }, (_, index) => `^${sampleIdAfter(sampleId, index)}`);
+export function requestMessage(first: string, count: number): string {
+  const samples = sampleIds(first, count).map(sampleId => `^${sampleId}`);
   return [header(), `Q|1|${samples.join('\\')}||^^^ALL||||||||O`, 'L|1|N'].join('\n');
 }

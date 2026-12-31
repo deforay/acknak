@@ -60,6 +60,11 @@ describe('the message type of another instrument', () => {
     assert.deepEqual([header('ORU^R01 2.4')[8], header('ORU^R01 2.4')[11]], ['ORU^R01^ORU_R01', '2.4']);
     assert.deepEqual([header('ORU^R01 2.3.1')[8], header('ORU^R01 2.3.1')[11]], ['ORU^R01', '2.3.1']);
   });
+  it('replaces the sample ID in an HL7 question, and keeps the rest', () => {
+    assert.equal(withoutPersonalData('MSH|^~\\&|A||||||QBP^Q11|M1|P|2.5.1\nQPD|WOS^Work Order Step^IHELAW|T1|VL-77123\nRCP|I'),
+      'MSH|^~\\&|A||||||QBP^Q11|M1|P|2.5.1\nQPD|WOS^Work Order Step^IHELAW|T1|SIM-0001\nRCP|I');
+  });
+
   it('has the sample ID in the order, where the check and the cleaning find it', () => {
     const text = sampleMessage('other', 'hl7', request({ sampleId: 'LAB-77', count: 1, messageType: 'ORU^R01 2.3.1' }));
     assert.match(text, /\nOBR\|1\|\|LAB-77\|/);

@@ -19,7 +19,7 @@ As analyzer, connect it only to a test installation. The receiving program saves
 - It sends HL7, ASTM with checksums, or ASTM without checksums.
 - An analyzer or a host can be a TCP client or a TCP server.
 - You set the IP address and the port of each connection. AckNak refuses a port that another connection or program uses.
-- A host gives test orders to an analyzer, and an analyzer asks a LIS for them. This works with ASTM.
+- A host gives test orders to an analyzer, and an analyzer asks a LIS for them. This works with ASTM, and with HL7 in the format IHE LAW.
 - A host shows each received message, with all its fields explained.
 - It creates sample messages for these instruments: Abbott Alinity m, Abbott m2000, Cepheid GeneXpert, Roche cobas 4800, cobas 5800, cobas 6800/8800 and COBAS TaqMan. The type "Other instrument" gives a general message.
 - It sends messages that you type, paste, open from a file, or saved before.

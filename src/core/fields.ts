@@ -23,7 +23,8 @@ const HL7: Record<string, RecordInfo> = {
   TCD: record('Test code details', 'Test (universal service ID)|Auto-dilution factor|Rerun dilution factor|Pre-dilution factor|Endogenous content of diluent|Automatic repeat allowed|Reflex allowed|Analyte repeat status'),
   INV: record('Reagent or control', 'Substance ID|Substance status|Substance type|Container ID|Container carrier ID|Position on carrier|Initial quantity|Current quantity|Available quantity|Consumption quantity|Quantity units|Expiration time|First used time|On-board stability|Test or fluid ID|Lot number|Manufacturer ID|Supplier ID'),
   NTE: record('Note', 'Set ID|Source of comment|Comment|Comment type'),
-  QPD: record('Query', 'Query name|Query tag|Query parameters, often the sample ID'),
+  QPD: record('Query', 'Query name|Query tag|Container (sample) ID|Carrier (rack) ID|Position in carrier|Tray ID|Position in tray|Location|Parent container ID'),
+  QAK: record('Answer to a query', 'Query tag|Query response status|Query name'),
   RCP: record('Response control', 'Query priority|Quantity limit|Response mode')
 };
 
@@ -53,7 +54,10 @@ const MEANINGS: Record<string, Record<string, string>> = {
   'OBX-2': { ST: 'text', NM: 'number', CE: 'code', CWE: 'code', DR: 'time range', NA: 'list of numbers', EI: 'identifier', TX: 'text', SN: 'number with sign' },
   'MSA-1': { AA: 'accepted', AE: 'error', AR: 'refused', CA: 'accepted', CE: 'error', CR: 'refused' },
   'MSH-11': { P: 'production', T: 'training', D: 'debugging' },
-  'SPM-11': { P: 'patient sample', Q: 'control sample', C: 'calibrator' },
+  'SPM-11': { P: 'patient sample', Q: 'control sample', C: 'calibrator', L: 'pooled patient samples', U: 'unknown' },
+  'ORC-1': { NW: 'new order', CA: 'cancel the order', DC: 'nothing to do for this sample', OK: 'order accepted', UA: 'order not accepted', CR: 'cancelled as asked', UC: 'could not cancel', SC: 'status of the order changed' },
+  'ORC-5': { SC: 'planned', IP: 'in progress', CM: 'completed', CA: 'cancelled' },
+  'QAK-2': { OK: 'accepted', AE: 'error', AR: 'refused' },
   'H.12': { P: 'production', T: 'training', D: 'debugging', Q: 'quality control' },
   'O.26': { F: 'final results', P: 'preliminary results', C: 'correction of results sent before', X: 'the test could not be done', O: 'order', Q: 'answer to a query' },
   'R.7': { L: 'below normal', H: 'above normal', LL: 'below panic normal', HH: 'above panic normal', '<': 'below the range', '>': 'above the range', N: 'normal', A: 'abnormal' },

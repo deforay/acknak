@@ -7,7 +7,8 @@ import { SimulatedHost } from './core/host';
 import { SimulatedInstrument } from './core/instrument';
 import { explain, explainAll } from './core/fields';
 import { problemsIn, withoutPersonalData } from './core/message';
-import { requestMessage } from './core/orders';
+import * as hl7Orders from './core/hl7-orders';
+import * as astmOrders from './core/orders';
 import { INSTRUMENT_TYPES, sampleMessage } from './core/samples';
 import { astmParts, exactParts, hl7Parts, isFramed, visible, withoutFrames } from './core/wire';
 import type { HowToSend, InstrumentSettings, Protocol, Run, SavedMessage, StartData, Theme, Update } from './shared';
@@ -122,7 +123,7 @@ function answerPage(): void {
     return connection instanceof SimulatedInstrument ? connection.send(partsOf(settingsOf(id), text, exact), how) : { ok: false, text: 'A host does not send messages.' };
   });
   answer('sample', (type: string, protocol: Protocol, request) => sampleMessage(type, protocol, { ...request, time: new Date(request.time) }));
-  answer('request', (sampleId: string, count: number) => requestMessage(sampleId, count));
+  answer('request', (protocol: Protocol, sampleId: string, count: number) => (protocol === 'hl7' ? hl7Orders : astmOrders).requestMessage(sampleId, count));
   answer('send-orders', (id: string) => {
     const connection = connectionOf(settingsOf(id));
     return connection instanceof SimulatedHost ? connection.sendOrders() : { ok: false, text: 'Only a host sends orders.' };

@@ -17,7 +17,7 @@ interface Times {
 }
 const TIMES: Times = { answerMs: 30_000, reconnectMs: 2_000, pieceMs: 15, lateMs: 5_000, settleMs: 500, againMs: 1_000 };
 const MOST_TRIES = 6;
-/** An answer is one character or one short HL7 message */
+/** An ASTM answer is one character */
 const LONGEST_ANSWER = 256 * 1024;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -47,7 +47,18 @@ export abstract class Exchange extends Receiver {
     this.endedAt = 0;
   }
 
+  /** An answer that nobody waits for came too late, and does not count. */
+  protected answered(text: string): void {
+    if (!this.speaking) return;
+    this.inboxOfAnswers += `${text}\x1c`;
+    this.waiting?.();
+  }
+
   protected received(data: Buffer, socket: net.Socket): void {
+    if (this.protocol === 'hl7') {
+      super.received(data, socket);
+      return;
+    }
     const text = data.toString('latin1');
     if (!this.speaking && !/^[\x06\x15]+$/.test(text)) {
       super.received(data, socket);
@@ -145,8 +156,9 @@ export abstract class Exchange extends Receiver {
         answers++;
         const answer = await this.nextAnswer(socket, asks ? 'line' : part.answer);
         if (part.answer === 'hl7') {
-          const problem = problemWithAnswer(answer, part.id);
+          const problem = this.problemWithAnswer(answer, part.id);
           if (problem) return { ok: false, text: problem };
+          if (/^ORC\WUA\b/m.test(answer)) this.log('problem', `The ${this.other} cannot do all of the tests (UA).`);
           accepted++;
           break;
         }
@@ -165,7 +177,7 @@ export abstract class Exchange extends Receiver {
       }
     }
     if (answers === 0) return { ok: true, text: 'Sent. This text needs no answer.' };
-    if (accepted) return { ok: true, text: accepted === 1 ? 'The LIS accepted the message.' : `The LIS accepted all ${accepted} messages.` };
+    if (accepted) return { ok: true, text: `The ${this.other} accepted ${accepted === 1 ? 'the message' : `all ${accepted} messages`}.` };
     return { ok: true, text: `The ${this.other} accepted all parts of the message.` };
   }
 
@@ -223,7 +235,7 @@ export abstract class Exchange extends Receiver {
       const look = () => {
         const end = this.inboxOfAnswers.search(kind === 'hl7' ? /\x1c/ : kind === 'line' ? /[\x04-\x06\x15]/ : /[\x04\x06\x15]/);
         if (end !== -1) {
-          const found = kind === 'hl7' ? this.inboxOfAnswers.slice(0, end).replace('\x0b', '') : this.inboxOfAnswers[end];
+          const found = kind === 'hl7' ? this.inboxOfAnswers.slice(0, end) : this.inboxOfAnswers[end];
           this.inboxOfAnswers = this.inboxOfAnswers.slice(end + 1);
           finish(() => resolve(found));
         } else if (socket.destroyed || this.socket !== socket) {
@@ -234,6 +246,15 @@ export abstract class Exchange extends Receiver {
       this.waiting = look;
       look();
     });
+  }
+
+  private problemWithAnswer(answer: string, id?: string): string | null {
+    const segment = answer.split(/[\r\n]+/).find(line => line.startsWith('MSA'));
+    if (!segment) return `The answer of the ${this.other} has no MSA segment.`;
+    const [, code, answered] = segment.split(segment[3]);
+    if (code !== 'AA' && code !== 'CA') return `The ${this.other} did not accept the message (${code}).`;
+    if (id && answered !== id) return `The answer is for another message: ${answered || 'no ID'} and not ${id}.`;
+    return null;
   }
 }
 
@@ -250,13 +271,4 @@ function wrongNumber(part: Part): Buffer | null {
   if (!found) return null;
   const counted = Buffer.from((Number(found[1]) + 3) % 8 + found[2], 'latin1');
   return Buffer.concat([Buffer.from([2]), counted, Buffer.from((found[3] ? checksum(counted) : '') + found[4])]);
-}
-
-function problemWithAnswer(answer: string, id?: string): string | null {
-  const segment = answer.split(/[\r\n]+/).find(line => line.startsWith('MSA'));
-  if (!segment) return 'The answer of the LIS has no MSA segment.';
-  const [, code, answered] = segment.split(segment[3]);
-  if (code !== 'AA' && code !== 'CA') return `The LIS did not accept the message (${code}).`;
-  if (id && answered !== id) return `The answer is for another message: ${answered || 'no ID'} and not ${id}.`;
-  return null;
 }

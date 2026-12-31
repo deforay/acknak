@@ -1,8 +1,9 @@
 import type * as net from 'node:net';
 import type { HowToAnswer, Protocol } from '../shared';
 import { Connection } from './connection';
+import { answerTo, isAnswer, readHl7 } from './hl7';
 import { stepOf } from './steps';
-import { checksum, linesOf, stampOf, visible } from './wire';
+import { checksum, visible } from './wire';
 
 const LARGEST_MESSAGE = 10 * 1024 * 1024;
 const [EOT, ENQ, ACK, NAK] = ['\x04', '\x05', '\x06', '\x15'];
@@ -16,7 +17,7 @@ export abstract class Receiver extends Connection {
   protected receiving = false;
   /** How many times the other side took the line and gave it back */
   protected turns = 0;
-  private how: HowToAnswer = 'normal';
+  protected how: HowToAnswer = 'normal';
   private inbox = '';
   /** The text in the inbox started a message or a frame, and its end did not come yet. */
   private isOpen = false;
@@ -34,6 +35,9 @@ export abstract class Receiver extends Connection {
 
   /** A complete message came, and it was accepted. */
   protected abstract finished(text: string): void;
+
+  /** An HL7 answer came. With HL7, both sides can send at any time, so answers and messages come mixed. */
+  protected abstract answered(text: string): void;
 
   set answer(how: HowToAnswer) {
     if (how !== this.how) this.refused = false;
@@ -81,26 +85,21 @@ export abstract class Receiver extends Connection {
       const block = this.inbox.slice(0, end);
       this.inbox = this.inbox.slice(end + (this.inbox[end + 1] === '\r' ? 2 : 1));
       const start = block.lastIndexOf('\x0b');
+      const text = readable(block.slice(start + 1));
+      if (isAnswer(text)) {
+        this.answered(text);
+        continue;
+      }
       if (start === -1) {
         this.tell(`This text came without the start character VT, so the ${this.self} does not read it.`);
         continue;
       }
       if (block.indexOf('\x0b') !== start) this.log('problem', 'A message has no end. It is dropped, and the next one is read.');
-      const text = readable(block.slice(start + 1));
-      const header = linesOf(text)[0] ?? '';
-      const separator = header.startsWith('MSH') ? header[3] : '';
-      const refuse = !separator || this.refusesNow();
-      if (!separator) this.log('problem', 'The message does not start with MSH.');
-      const fields = separator ? header.split(separator) : [];
-      const s = separator || '|';
-      const [, event, structure] = (fields[8] ?? '').split(header[4]);
-      const reason = separator ? 'Refused on purpose' : 'The message does not start with MSH';
-      const answer = [
-        ['MSH', fields[1] ?? '^~\\&', 'ACKNAK', '', fields[2] ?? '', fields[3] ?? '', stampOf(new Date()), '', ['ACK', ...(event ? [event] : []), ...(event && structure ? ['ACK'] : [])].join(header[4]), `ACK${Date.now()}`, fields[10] || 'P', fields[11] || '2.5.1'].join(s),
-        ['MSA', refuse ? 'AR' : 'AA', fields[9] ?? '', ...(refuse ? [reason] : [])].join(s)
-      ].join('\r');
+      const message = readHl7(text);
+      if (!message) this.log('problem', 'The message does not start with MSH.');
+      const reason = !message ? 'The message does not start with MSH' : this.refusesNow() ? 'Refused on purpose' : '';
       if (this.closesNow(socket)) return;
-      this.reply(socket, Buffer.from(`\x0b${answer}\r\x1c\r`), () => this.finish(text, refuse));
+      this.reply(socket, Buffer.from(`\x0b${answerTo(message, reason)}\r\x1c\r`), () => this.finish(text, !!reason));
     }
     // Line ends between two messages are no text
     if (!this.inbox.includes('\x0b') && /[A-Za-z]/.test(this.inbox)) this.tell(`This text came without the start character VT, so the ${this.self} does not read it.`);

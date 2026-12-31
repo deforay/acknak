@@ -2,6 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0, a new middle number can also change how something works.
 
+## Unreleased
+
+- Test orders with HL7, in the format IHE LAW. A host answers the question of an analyzer (`QBP^Q11`) with its orders (`OML^O33`). It can also send the orders without a question.
+- An HL7 analyzer can ask for orders and accept them.
+- With HL7, both sides can send at the same time. Before, AckNak ignored a message that came while it waited for an answer.
+- A test code can have a name and a coding system, for example `70241-5^HIV^LN`.
+- **Remove Patient Data** also replaces the sample ID in an HL7 question.
+- The conversation and the field panel explain the new HL7 messages.
+
 ## 0.5.0
 
 - Test orders with ASTM. A host has a list of **Orders**. It answers an analyzer that asks for the tests of a sample, and it can also send the orders without a question.

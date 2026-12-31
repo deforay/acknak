@@ -202,7 +202,7 @@
           <label><input type="radio" name="kind" value="request"><span><i class="ph ph-question" aria-hidden="true"></i> Asks for Orders</span></label>
         </div>
       </fieldset>
-      <p id="kind-help" class="help" hidden>The analyzer asks the LIS which tests to do for these samples.</p>
+      <p id="kind-help" class="help" hidden>The analyzer asks the LIS which tests to do for these samples.<span id="kind-help-hl7"> AckNak uses the IHE LAW format (QBP^Q11).</span></p>
       <label id="test-field">Test <select id="test"></select></label>
       <label id="result-field">Result <input id="result" list="results" required maxlength="60"><datalist id="results"></datalist></label>
       <div class="row">
@@ -222,8 +222,8 @@
     <p class="help">When an analyzer asks which tests to do for a sample, the host answers from this list. You can also send all orders now, without a question.</p>
     <form id="order">
       <div class="row">
-        <label>Sample ID <input id="order-sample" required maxlength="40" pattern="[^\|\^\\&amp;]*[^\|\^\\&amp;\s][^\|\^\\&amp;]*" title="Do not use the characters | ^ \ &amp;" spellcheck="false"></label>
-        <label>Test codes <input id="order-tests" required maxlength="200" pattern="[^\|\^\\&amp;]*[^\|\^\\&amp;,\s][^\|\^\\&amp;]*" title="Put a comma between two codes. Do not use the characters | ^ \ &amp;" placeholder="HIVVL, HBV" spellcheck="false"></label>
+        <label>Sample ID <input id="order-sample" required maxlength="40" pattern="[^\|~\^\\&amp;]*[^\|~\^\\&amp;\s][^\|~\^\\&amp;]*" title="Do not use the characters | ~ ^ \ &amp;" spellcheck="false"></label>
+        <label>Test codes <input id="order-tests" required maxlength="200" pattern="[^\|~\\&amp;]*[^\|~\\&amp;,\s\^][^\|~\\&amp;]*" title="Put a comma between two codes. Do not use the characters | ~ \ &amp;" placeholder="HIVVL, HBV" spellcheck="false"></label>
         <button type="submit">Add</button>
       </div>
     </form>

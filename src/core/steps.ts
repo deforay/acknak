@@ -2,6 +2,7 @@ import { explain } from './fields';
 
 const CONTROLS: Record<string, string> = { '\x05': 'ENQ Can I send?', '\x06': 'ACK Accepted', '\x15': 'NAK Refused', '\x04': 'EOT Finished' };
 const ANSWERS: Record<string, string> = { AA: 'accepted', CA: 'accepted', AE: 'error', CE: 'error', AR: 'refused', CR: 'refused' };
+const MESSAGES: Record<string, string> = { OUL: 'Results', ORU: 'Results', QBP: 'Question for orders', OML: 'Test orders' };
 
 function frameStep(number: string, body: string): string {
   const found = /^[A-Z]\W/.test(body) ? explain(body, 0) : null;
@@ -20,7 +21,7 @@ function hl7Step(message: string): string {
   const header = segment('MSH');
   if (!header) return '';
   const fields = header.split(header[3]);
-  return `${/^OUL|^ORU/.test(fields[8] ?? '') ? 'Results' : 'Message'}${fields[9] ? `, ID ${fields[9]}` : ''}`;
+  return `${MESSAGES[(fields[8] ?? '').slice(0, 3)] ?? 'Message'}${fields[9] ? `, ID ${fields[9]}` : ''}`;
 }
 
 /** Says in plain words what these bytes are. Empty when they are only a piece of something. */

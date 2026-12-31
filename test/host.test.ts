@@ -4,6 +4,8 @@ import * as net from 'node:net';
 import { afterEach, describe, it } from 'node:test';
 import { SimulatedHost } from '../src/core/host';
 import { SimulatedInstrument } from '../src/core/instrument';
+import { readHl7 } from '../src/core/hl7';
+import * as hl7Orders from '../src/core/hl7-orders';
 import { orderedIn, ordersFor, requestedIn, requestMessage } from '../src/core/orders';
 import { INSTRUMENT_TYPES, sampleMessage } from '../src/core/samples';
 import { stepOf } from '../src/core/steps';
@@ -28,7 +30,7 @@ async function pair(protocol: Protocol, answer: HowToAnswer = 'normal', hostIsSe
   const host = new SimulatedHost({ reconnectMs: 20, lateMs: 120 });
   const analyzer = new SimulatedInstrument({ answerMs: 400, reconnectMs: 20, pieceMs: 0, settleMs: 20, againMs: 40 });
   closers.push(() => host.stop(), () => analyzer.stop());
-  host.protocol = protocol;
+  host.protocol = analyzer.protocol = protocol;
   host.answer = answer;
   const received: string[] = [];
   const log: LogEntry[] = [];
@@ -181,7 +183,7 @@ describe('AckNak as host', () => {
     const { analyzer, log } = await pair('hl7');
     const answers = () => log.filter(({ kind }) => kind === 'sent').map(({ text }) => text);
     await analyzer.send(hl7Parts('MSH$^~\\&$A$B$C$D$2026$$OUL^R22$M7$T$2.4\nOBX$1'));
-    assert.match(answers()[0], /MSH\$\^~\\&\$ACKNAK\$\$A\$B\$\d{14}\$\$ACK\^R22\$ACK\d+\$T\$2\.4/);
+    assert.match(answers()[0], /MSH\$\^~\\&\$ACKNAK\$\$A\$B\$\d{14}\$\$ACK\^R22\$ACK[\d-]+\$T\$2\.4/);
     assert.match(answers()[0], /MSA\$AA\$M7/);
     await analyzer.send([{ bytes: Buffer.from('\x0bPID|1\r\x1c\r'), answer: 'hl7' }]);
     assert.match(answers()[1], /MSA\|AR/);
@@ -204,9 +206,8 @@ describe('the steps in plain words', () => {
 describe('test orders', () => {
   const request = (sampleId: string, count = 1) => astmParts(requestMessage(sampleId, count), { withChecksum: true });
   /** A connected pair that keeps what the analyzer receives */
-  async function withOrders(answer: HowToAnswer = 'normal') {
-    const both = await pair('astm-checksum', answer);
-    both.analyzer.protocol = 'astm-checksum';
+  async function withOrders(answer: HowToAnswer = 'normal', protocol: Protocol = 'astm-checksum') {
+    const both = await pair(protocol, answer);
     both.host.orders = [{ sampleId: 'S-1', tests: ['HIVVL', 'HBV'] }, { sampleId: 'S-2', tests: ['HCV'] }];
     const orders: string[] = [];
     const said: string[] = [];
@@ -275,12 +276,133 @@ describe('test orders', () => {
   });
 
   it('closes the connection when an answer has no end', async () => {
-    const server = net.createServer(socket => socket.on('error', () => {}).on('data', () => socket.write('x'.repeat(400 * 1024)))).listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    const analyzer = new SimulatedInstrument({ answerMs: 1_500, reconnectMs: 5_000 });
-    closers.push(() => analyzer.stop(), () => server.close());
-    analyzer.start({ mode: 'client', host: '127.0.0.1', port: (server.address() as net.AddressInfo).port });
-    while (analyzer.state !== 'connected') await pause(5);
-    assert.deepEqual(await analyzer.send(partsOf('hl7')), { ok: false, text: 'The connection closed before the LIS answered.' });
+    for (const [protocol, size] of [['astm-checksum', 400 * 1024], ['hl7', 11 * 1024 * 1024]] as const) {
+      const server = net.createServer(socket => socket.on('error', () => {}).on('data', () => socket.write('x'.repeat(size)))).listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const analyzer = new SimulatedInstrument({ answerMs: 5_000, reconnectMs: 5_000 });
+      analyzer.protocol = protocol;
+      closers.push(() => analyzer.stop(), () => server.close());
+      analyzer.start({ mode: 'client', host: '127.0.0.1', port: (server.address() as net.AddressInfo).port });
+      while (analyzer.state !== 'connected') await pause(5);
+      assert.deepEqual(await analyzer.send(partsOf(protocol)), { ok: false, text: 'The connection closed before the LIS answered.' });
+    }
+  });
+
+  describe('with HL7', () => {
+    const ask = (sampleId: string, count = 1) => hl7Parts(hl7Orders.requestMessage(sampleId, count));
+    const segment = (text: string, type: string) => readHl7(text)!.segments.find(([name]) => name === type)!;
+    /** What one side sent, as readable text */
+    const sentBy = (side: SimulatedHost | SimulatedInstrument) => {
+      const sent: string[] = [];
+      side.on('log', ({ kind, text }: LogEntry) => { if (kind === 'sent') sent.push(text.replace(/<\w+>\n?/g, '\n').trim()); });
+      return sent;
+    };
+
+    it('answers the question first, and then sends the orders', async () => {
+      const { host, analyzer, orders, said, until } = await withOrders('normal', 'hl7');
+      const [byHost, byAnalyzer] = [sentBy(host), sentBy(analyzer)];
+      assert.deepEqual(await analyzer.send(ask('S-1')), { ok: true, text: 'The LIS accepted the message.' });
+      await until(1);
+      while (host.sending) await pause(5);
+      assert.deepEqual(hl7Orders.orderedIn(orders[0]), [{ sampleId: 'S-1', tests: ['HIVVL', 'HBV'] }]);
+      assert.ok(said.includes('The analyzer received orders: S-1 (HIVVL, HBV).'));
+      const [question, accepted] = byAnalyzer;
+      const [answer, order] = byHost;
+      assert.deepEqual([segment(question, 'MSH')[9], segment(answer, 'MSH')[9], segment(order, 'MSH')[9], segment(accepted, 'MSH')[9]],
+        ['QBP^Q11^QBP_Q11', 'RSP^K11^RSP_K11', 'OML^O33^OML_O33', 'ORL^O34^ORL_O42']);
+      assert.deepEqual([question, answer, order, accepted].map(text => segment(text, 'MSH')[21]), ['LAB-27^IHE', 'LAB-27^IHE', 'LAB-28^IHE', 'LAB-28^IHE']);
+      // The answer repeats the question and names it
+      assert.deepEqual(segment(answer, 'QPD'), segment(question, 'QPD'));
+      assert.deepEqual(segment(answer, 'QAK'), ['QAK', segment(question, 'QPD')[2], 'OK', 'WOS^Work Order Step^IHELAW']);
+      assert.equal(segment(answer, 'MSA')[2], segment(question, 'MSH')[10]);
+      // Each order has its own ID, and the analyzer accepts each of them
+      const ids = readHl7(order)!.segments.filter(([type]) => type === 'OBR').map(fields => fields[2]);
+      assert.equal(new Set(ids).size, 2);
+      assert.deepEqual(readHl7(accepted)!.segments.filter(([type]) => type === 'ORC').map(fields => [fields[1], fields[2], fields[5]]), ids.map(id => ['OK', id, 'SC']));
+    });
+
+    it('says that a sample has no order', async () => {
+      const { host, analyzer, orders, said, until } = await withOrders('normal', 'hl7');
+      const byAnalyzer = sentBy(analyzer);
+      await analyzer.send(ask('S-9'));
+      await until(1);
+      while (host.sending) await pause(5);
+      assert.deepEqual([segment(orders[0], 'ORC')[1], segment(orders[0], 'SAC')[3], segment(orders[0], 'SPM')[11]], ['DC', 'S-9', 'U']);
+      assert.ok(said.includes('The LIS has no order for this sample.'));
+      assert.doesNotMatch(byAnalyzer[1], /^(SPM|ORC)/m);
+    });
+
+    it('takes orders while the analyzer still asks for more samples or sends results', async () => {
+      const { host, analyzer, orders, received, until } = await withOrders('normal', 'hl7');
+      assert.deepEqual(await analyzer.send(ask('S-1', 3)), { ok: true, text: 'The LIS accepted all 3 messages.' });
+      await until(3);
+      const outcomes = await Promise.all([host.sendOrders(), analyzer.send(partsOf('hl7'))]);
+      assert.deepEqual(outcomes.map(({ text }) => text), ['The analyzer accepted all 2 messages.', 'The LIS accepted the message.']);
+      assert.equal(received.at(-1), HL7);
+      assert.deepEqual(orders.flatMap(hl7Orders.orderedIn).map(({ sampleId }) => sampleId), ['S-1', 'S-2', 'S-1', 'S-2']);
+    });
+
+    it('reads the question of a cobas 4800 and of a cobas 6800, and answers in their version', () => {
+      const orders = [{ sampleId: 'S-1', tests: ['HIV'] }];
+      const questions = [
+        'MSH|^~\\&|cobas 4800 software|LAB|LIS|LIS|20260613120846+0100||QBP^Q11^QBP_Q11|M1|P|2.5.1|||ER|AL||UNICODE UTF-8|||LAB-27^IHE\nQPD|WOS^Work Order Step^IHELAW|M1-WOS|S-1\nRCP|I||R^^HL70394',
+        'MSH|^~\\&|COBAS6800/8800||LIS||20260308152752||QBP^Q11|M2|P|2.5||||||ASCII\nQPD|WOS^Work Order Step^IHE_LABTF||S-1|||'
+      ];
+      const answers = questions.map(question => {
+        const asked = hl7Orders.requestedIn(question)!;
+        return hl7Orders.orderMessage(ordersFor(orders, asked), asked);
+      });
+      assert.deepEqual(answers.map(hl7Orders.orderedIn), [orders, orders]);
+      assert.deepEqual(answers.map(text => segment(text, 'MSH')[12]), ['2.5.1', '2.5']);
+    });
+
+    it('gives all orders, and names the place of a sample that it does not know', () => {
+      const question = (query: string) => hl7Orders.requestedIn(`MSH|^~\\&|||||||QBP^Q11|M1|P|2.5.1\nQPD|${query}`)!;
+      assert.equal(ordersFor([{ sampleId: 'S-1', tests: ['A'] }], question('WOS_ALL^Work Order Step All^IHELAW|T1')).length, 1);
+      const none = (query: string) => segment(hl7Orders.orderMessage([], question(query)), 'SAC');
+      assert.equal(none('WOS_ALL^Work Order Step All^IHELAW|T1')[3], '""');
+      const rack = none('WOS_BY_RACK^Work Order Step by Rack^IHELAW|T1||R7|3||||P-1');
+      assert.deepEqual([rack[3], rack[4], rack[10], rack[11]], ['', 'P-1', 'R7', '3']);
+      assert.equal(hl7Orders.requestedIn(HL7), null);
+    });
+
+    it('sends a test code with its name and coding system as it is', () => {
+      const text = hl7Orders.orderMessage([{ sampleId: 'S-1', tests: ['70241-5^HIV^LN', 'HBV'] }]);
+      assert.deepEqual(readHl7(text)!.segments.filter(([type]) => type === 'OBR').map(fields => fields[4]), ['70241-5^HIV^LN', 'HBV^HBV^99ACK']);
+      assert.deepEqual(hl7Orders.orderedIn(text), [{ sampleId: 'S-1', tests: ['70241-5', 'HBV'] }]);
+    });
+
+    it('sends no orders when it refuses the question or does not answer', async () => {
+      for (const answer of ['refuse', 'silent'] as const) {
+        const { host, analyzer, orders } = await withOrders(answer, 'hl7');
+        const byHost = sentBy(host);
+        assert.equal((await analyzer.send(ask('S-1'))).ok, false);
+        await pause(30);
+        assert.deepEqual(orders, []);
+        if (answer === 'refuse') assert.deepEqual([segment(byHost[0], 'MSA')[1], segment(byHost[0], 'ERR')[4], segment(byHost[0], 'QAK')[2]], ['AR', 'E', 'AR']);
+        else assert.deepEqual(byHost, []);
+      }
+    });
+
+    it('says when an analyzer cannot do a test, and does not answer a late answer', async () => {
+      const { host, log } = await pair('hl7');
+      host.stop();
+      host.orders = [{ sampleId: 'S-1', tests: ['X'] }];
+      const seen: string[] = [];
+      const client = net.createServer(socket => socket.on('error', () => {}).on('data', data => {
+        seen.push(data.toString());
+        socket.write(`\x0bMSH|^~\\&|T|||||||ORL^O34\rMSA|AA|${data.toString().split('|')[9]}\rORC|UA|1|||CA\r\x1c\r`);
+        // The same answer again, when nobody waits for it
+        setTimeout(() => socket.write('\x0bMSH|^~\\&|T|||||||ORL^O34\rMSA|AA|old\r\x1c\r'), 30);
+      })).listen(0, '127.0.0.1');
+      await once(client, 'listening');
+      closers.push(() => client.close());
+      host.start({ mode: 'client', host: '127.0.0.1', port: (client.address() as net.AddressInfo).port });
+      while (host.state !== 'connected') await pause(5);
+      assert.equal((await host.sendOrders()).ok, true);
+      assert.ok(log.some(({ kind, text }) => kind === 'problem' && text === 'The analyzer cannot do all of the tests (UA).'));
+      await pause(80);
+      assert.equal(seen.length, 1);
+    });
   });
 });

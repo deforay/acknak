@@ -4,7 +4,7 @@ import * as net from 'node:net';
 import { afterEach, describe, it } from 'node:test';
 import { SimulatedInstrument } from '../src/core/instrument';
 import { astmParts, hl7Parts } from '../src/core/wire';
-import type { ConnectionState, LogEntry } from '../src/shared';
+import type { ConnectionState, LogEntry, Protocol } from '../src/shared';
 
 const ASTM = astmParts('H|\\^&\nO|1|S1\nR|1|x|5\nL|1', { withChecksum: true });
 const HL7 = hl7Parts('MSH|^~\\&|A||||||OUL^R22|M1|P\nOBX|1');
@@ -32,8 +32,9 @@ async function until(instrument: SimulatedInstrument, state: ConnectionState) {
   while (instrument.state !== state) await once(instrument, 'state');
 }
 
-async function connected(port: number, times = {}) {
+async function connected(port: number, times = {}, protocol: Protocol = 'hl7') {
   const instrument = new SimulatedInstrument({ answerMs: 300, reconnectMs: 30, pieceMs: 0, ...times });
+  instrument.protocol = protocol;
   const log: LogEntry[] = [];
   instrument.on('log', entry => log.push(entry));
   closers.push(() => instrument.stop());
@@ -48,7 +49,7 @@ const answerHl7 = (code: string, id = 'M1') => () => `\x0bMSH|^~\\&|T\rMSA|${cod
 describe('a simulated instrument', () => {
   it('sends an ASTM message part by part', async () => {
     const { port, seen } = await tool(answerAstm);
-    const { instrument } = await connected(port);
+    const { instrument } = await connected(port, {}, 'astm-checksum');
     assert.deepEqual(await instrument.send(ASTM), { ok: true, text: 'The LIS accepted all parts of the message.' });
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(seen, ASTM.map(({ bytes }) => bytes.toString('latin1')));
@@ -56,12 +57,12 @@ describe('a simulated instrument', () => {
 
   it('sends a part again after NAK, and stops after 6 times', async () => {
     const once = await tool((data, count) => data === '\x04' ? undefined : count === 2 ? '\x15' : '\x06');
-    const first = await connected(once.port);
+    const first = await connected(once.port, {}, 'astm-checksum');
     assert.equal((await first.instrument.send(ASTM)).ok, true);
     assert.equal(once.seen[1], once.seen[2]);
 
     const always = await tool(data => data === '\x05' ? '\x06' : '\x15');
-    const second = await connected(always.port);
+    const second = await connected(always.port, {}, 'astm-checksum');
     assert.match((await second.instrument.send(ASTM)).text, /refused the same part 6 times/);
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual([always.seen.length, always.seen.at(-1)], [8, '\x04']);
@@ -69,12 +70,12 @@ describe('a simulated instrument', () => {
 
   it('sends one wrong checksum, and says when the LIS accepts it', async () => {
     const strict = await tool((data, count) => data === '\x04' ? undefined : count === 2 ? '\x15' : '\x06');
-    const first = await connected(strict.port);
+    const first = await connected(strict.port, {}, 'astm-checksum');
     assert.equal((await first.instrument.send(ASTM, 'checksum')).ok, true);
     assert.notEqual(strict.seen[1], strict.seen[2]);
 
     const loose = await tool(answerAstm);
-    const second = await connected(loose.port);
+    const second = await connected(loose.port, {}, 'astm-checksum');
     assert.deepEqual(await second.instrument.send(ASTM, 'checksum'), { ok: false, text: 'The LIS accepted a frame with a wrong checksum.' });
   });
 
@@ -90,7 +91,7 @@ describe('a simulated instrument', () => {
     })).listen(0, '127.0.0.1');
     await once(server, 'listening');
     closers.push(() => server.close());
-    const { instrument } = await connected((server.address() as net.AddressInfo).port);
+    const { instrument } = await connected((server.address() as net.AddressInfo).port, {}, 'astm-checksum');
     assert.equal((await instrument.send(ASTM)).ok, true);
     wrong = true;
     assert.deepEqual(await instrument.send(ASTM, 'checksum'), { ok: true, text: 'The LIS accepted all parts of the message.' });
@@ -126,7 +127,7 @@ describe('a simulated instrument', () => {
 
   it('closes the connection in the middle, connects again, and refuses to send while it is not connected', async () => {
     const { port, seen } = await tool(answerAstm);
-    const { instrument } = await connected(port);
+    const { instrument } = await connected(port, {}, 'astm-checksum');
     assert.equal((await instrument.send(ASTM, 'stop')).ok, true);
     assert.equal(instrument.state, 'waiting');
     assert.equal((await instrument.send(ASTM)).text, 'The analyzer is not connected.');
@@ -154,6 +155,7 @@ describe('a simulated instrument', () => {
   it('waits for the LIS as a server, and says when the port is used', async () => {
     const { port } = await tool(answerAstm);
     const instrument = new SimulatedInstrument();
+    instrument.protocol = 'astm-checksum';
     closers.push(() => instrument.stop());
     const log: LogEntry[] = [];
     instrument.on('log', entry => log.push(entry));
