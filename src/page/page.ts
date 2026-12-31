@@ -704,7 +704,7 @@ let audio: AudioContext | undefined;
 let lastPing = -Infinity;
 /** A short, soft tone. Both ends of a connection, or many connections at once, make one sound. */
 function ping(): void {
-  if (!sound || performance.now() - lastPing < 400) return;
+  if (!sound || performance.now() - lastPing < 1000) return;
   lastPing = performance.now();
   audio ??= new AudioContext();
   void audio.resume();

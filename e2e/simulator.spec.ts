@@ -149,7 +149,8 @@ test('names the record and the field at the cursor', async () => {
   const before = await height();
   await page.getByRole('button', { name: /^Hide the fields/ }).click();
   await expect(page.locator('#fields')).toBeHidden();
-  expect(await height()).toBeGreaterThan(before + 80);
+  // A small window shows two rows, not three
+  expect(await height()).toBeGreaterThan(before + 50);
   await page.getByRole('button', { name: 'Show the fields' }).click();
   await cursor('S-77');
   await expect(current()).toHaveText('SPM-2 Sample IDS-77');
