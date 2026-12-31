@@ -78,7 +78,7 @@ export function withoutPersonalData(text: string): string {
   const anyId = new RegExp(`(?<![A-Za-z0-9])(?:${ids.map(id => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![A-Za-z0-9])`, 'g');
   return cleaned.split('\n').map(line => line.split('|').map((field, index) => {
     // Short numbers are also positions and counts. Change those only where the ID stands.
-    const holdsId = /^(SPM|SAC|OBR|QPD|O|Q)\|/.test(line) && (index === 2 || index === 3);
+    const holdsId = (/^(SPM|SAC|OBR|QPD|O|Q)\|/.test(line) && (index === 2 || index === 3)) || (line.startsWith('QPD|') && index === 9);
     return field.replace(anyId, id => holdsId || (index > 1 && id.length > 4) ? replacements.get(id)! : id);
   }).join('|')).join('\n');
 }
