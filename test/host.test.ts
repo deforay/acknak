@@ -129,7 +129,7 @@ describe('AckNak as host', () => {
   });
 
   it('stays fast and small when a sender sends far too much', async () => {
-    const start = Date.now();
+    // Slow reading takes minutes here, and the time limit of the tests stops it
     stepOf(Buffer.alloc(2_000_000, 0x0b));
     const hl7 = await pair('hl7');
     await hl7.analyzer.send([{ bytes: Buffer.alloc(11 * 1024 * 1024, 0x0b), answer: 'hl7' }]);
@@ -140,7 +140,6 @@ describe('AckNak as host', () => {
     await astm.analyzer.send([{ bytes: Buffer.from([5]), answer: 'astm' }, ...Array.from({ length: 11 }, (_, index) => frame(index + 1))]);
     while (!astm.log.some(({ text }) => /longer than 10 MB/.test(text))) await pause(10);
     assert.deepEqual([hl7.received, astm.received], [[], []]);
-    assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
   });
 
   it('counts a frame one time when it comes again', async () => {

@@ -15,6 +15,8 @@ export class SimulatedHost extends Connection {
   protected readonly other = 'analyzer';
   private how: HowToAnswer = 'normal';
   private inbox = '';
+  /** The text in the inbox started a message or a frame, and its end did not come yet. */
+  private isOpen = false;
   private message = '';
   private lastFrame = '';
   private refused = false;
@@ -45,13 +47,18 @@ export class SimulatedHost extends Connection {
   }
 
   protected received(data: Buffer, socket: net.Socket): void {
-    this.inbox += data.toString('latin1');
+    const text = data.toString('latin1');
+    const goesOn = this.isOpen && this.inbox !== '' && !/[\x02-\x05\x17\x1c]/.test(text);
+    this.inbox += text;
     // Before the text is read, because reading a very long text takes time
     if (this.inbox.length > LARGEST_MESSAGE) {
       this.tooLong(socket);
       return;
     }
+    // The middle of a long message. Reading all of it again for each piece takes too much time.
+    if (goesOn) return;
     if (this.protocol === 'hl7') this.readHl7(socket); else this.readAstm(socket);
+    this.isOpen = /^(?:\x0b|\x02[^\x03\x17]*$)/.test(this.inbox);
   }
 
   private tooLong(socket: net.Socket): void {
