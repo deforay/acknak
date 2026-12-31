@@ -5,6 +5,10 @@
   "description": "ASTM and HL7 simulator. Acts as laboratory analyzers that send results, or as a host (LIS) that receives them",
   "private": true,
   "license": "AGPL-3.0-only",
+  "author": "Deforay",
+  "homepage": "https://github.com/deforay/acknak",
+  "repository": "github:deforay/acknak",
+  "desktopName": "acknak.desktop",
   "main": "dist/main.js",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -32,10 +36,14 @@
       "dist/**/*",
       "!dist/test/**",
       "!dist/src/**",
-      "package.json"
+      "package.json",
+      "LICENSE.md"
     ],
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "win": {
       "target": [
@@ -46,7 +54,21 @@
     "linux": {
       "target": "deb",
       "category": "Development",
-      "maintainer": "AckNak"
-    }
+      "maintainer": "AckNak",
+      "syncDesktopName": true
+    },
+    "artifactName": "AckNak-${version}-${os}-${arch}.${ext}",
+    "nsis": {
+      "artifactName": "AckNak-${version}-win-${arch}-setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "AckNak-${version}-win-${arch}-portable.${ext}"
+    },
+    "electronLanguages": [
+      "en",
+      "en-US"
+    ]
   }
 }

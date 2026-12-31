@@ -1,0 +1,116 @@
+name: Installers
+
+# Builds AckNak on each system, installs it there, and runs the window tests on the installed program.
+# A tag such as v0.4.0 also makes a draft release. A person publishes the draft.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, system: windows-latest }
+          - { name: Mac Apple, system: macos-latest }
+          - { name: Mac Intel, system: macos-15-intel }
+          - { name: Linux, system: ubuntu-latest }
+    defaults:
+      run:
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package
+
+      - name: Install on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process -Wait (Get-Item release/*-setup.exe).FullName -ArgumentList '/S'
+          $program = Get-ChildItem "$env:LOCALAPPDATA/Programs", $env:ProgramFiles -Recurse -Filter AckNak.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $program) { throw 'AckNak is not installed' }
+          "ACKNAK_PROGRAM=$($program.FullName)" >> $env:GITHUB_ENV
+      - name: Install on a Mac
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/disk" release/*.dmg
+          cp -R "$RUNNER_TEMP/disk/AckNak.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/disk"
+          codesign --verify --deep --strict /Applications/AckNak.app
+          echo "ACKNAK_PROGRAM=/Applications/AckNak.app/Contents/MacOS/AckNak" >> "$GITHUB_ENV"
+      - name: Install on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./release/*.deb
+          echo "ACKNAK_PROGRAM=$(readlink -f "$(command -v acknak)")" >> "$GITHUB_ENV"
+
+      - name: Test the installed program
+        run: |
+          echo "$ACKNAK_PROGRAM"
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npx playwright test -c e2e/playwright.config.ts
+      - name: Test the portable program
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ACKNAK_IN_BACKGROUND: '1'
+        run: |
+          Start-Process (Get-Item release/*-portable.exe).FullName
+          foreach ($second in 1..60) {
+            Start-Sleep 1
+            if (Get-Process AckNak -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'AckNak') { exit 0 }
+          }
+          throw 'The portable program shows no window'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the version
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Make the draft
+        run: |
+          (cd files && sha256sum * > SHA256SUMS.txt)
+          awk -v version="${TAG#v}" '/^## /{ found = $2 == version; next } found' CHANGELOG.md > notes.md
+          gh release create "$TAG" files/* --draft --verify-tag --title "AckNak ${TAG#v}" --notes-file notes.md

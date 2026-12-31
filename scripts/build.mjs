@@ -26,6 +26,7 @@ function copyFiles(made) {
   mkdirSync(`${made}/page/icons`, { recursive: true });
   for (const file of ['index.html', 'style.css']) cpSync(`src/page/${file}`, `${made}/page/${file}`);
   for (const file of ['style.css', 'Phosphor.woff2']) cpSync(`node_modules/@phosphor-icons/web/src/regular/${file}`, `${made}/page/icons/${file}`);
+  cpSync('node_modules/@phosphor-icons/web/LICENSE', `${made}/page/icons/LICENSE.txt`);
   cpSync('build/icon.png', `${made}/page/icon.png`);
   // The fonts are part of the program, so it needs no internet
   mkdirSync(`${made}/page/fonts`, { recursive: true });

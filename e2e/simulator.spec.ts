@@ -9,9 +9,12 @@ let page: Page;
 let profile: string;
 let tools: net.Server[] = [];
 
+/** An installed AckNak to test, or nothing to test the build in this folder. */
+const installed = process.env.ACKNAK_PROGRAM;
+
 async function open(): Promise<void> {
   // Without null, the test tool replaces the colors that the program chose
-  app = await electron.launch({ colorScheme: null, args: [path.join(__dirname, '..'), `--user-data-dir=${profile}`], env: { ...process.env, ACKNAK_IN_BACKGROUND: '1' } as Record<string, string> });
+  app = await electron.launch({ colorScheme: null, executablePath: installed, args: [...(installed ? [] : [path.join(__dirname, '..')]), `--user-data-dir=${profile}`], env: { ...process.env, ACKNAK_IN_BACKGROUND: '1' } as Record<string, string> });
   page = await app.firstWindow();
 }
 /** A tool that accepts every HL7 message. */
