@@ -34,7 +34,9 @@ The conversation shows **The host received a message.** The message is in the bl
 
     Windows and Mac can ask whether AckNak may accept connections from the network. Allow it, or the analyzer cannot connect.
 
-A host answers results only. When an analyzer asks which tests to do for a sample, AckNak does not send test orders.
+The host reads the version and the type of an HL7 message from the message, so you do not set them.
+
+To tell the analyzer which tests to do, see [Give and ask for test orders](test-orders.md).
 
 ## Protect patients
 

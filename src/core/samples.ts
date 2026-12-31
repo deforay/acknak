@@ -1,4 +1,4 @@
-import type { Protocol } from '../shared';
+import type { MessageType, Protocol } from '../shared';
 import { stampOf } from './wire';
 
 /**
@@ -12,6 +12,8 @@ export interface SampleRequest {
   result: string;
   /** When the test was done */
   time: Date;
+  /** Only for "Other instrument" with HL7 */
+  messageType?: MessageType;
 }
 
 interface Test { name: string; results: string[] }
@@ -22,8 +24,8 @@ export interface InstrumentType {
   protocols: Protocol[];
   tests: Test[];
   /** See AstmStyle */
-  frameSize?: number;
-  build(samples: { id: string; result: string; test: string; index: number }[], time: string, protocol: Protocol): string[];
+  fillsFrames?: boolean;
+  build(samples: { id: string; result: string; test: string; index: number }[], time: string, protocol: Protocol, messageType: MessageType): string[];
 }
 
 let lastMessage = 0;
@@ -81,7 +83,7 @@ export const INSTRUMENT_TYPES: InstrumentType[] = [
     })
   },
   {
-    id: 'cepheid-genexpert', name: 'Cepheid GeneXpert', protocols: ASTM, frameSize: 240,
+    id: 'cepheid-genexpert', name: 'Cepheid GeneXpert', protocols: ASTM, fillsFrames: true,
     tests: [
       { name: VIRAL_LOAD, results: ['NOT DETECTED', '1234.56', 'ERROR', 'INVALID'] },
       { name: 'HIV qualitative', results: ['NOT DETECTED', 'DETECTED', 'ERROR', 'INVALID'] },
@@ -179,16 +181,21 @@ export const INSTRUMENT_TYPES: InstrumentType[] = [
   {
     id: 'other', name: 'Other instrument', protocols: ['hl7', ...ASTM],
     tests: [{ name: VIRAL_LOAD, results: ['Not Detected', '1250', 'Failed'] }],
-    build: (samples, time, protocol) => samples.flatMap(({ id, result }) => protocol === 'hl7'
-      ? [
-        String.raw`MSH|^~\&|SIMULATOR|LAB|LIS|LAB|${time}||OUL^R22^OUL_R22|${messageId()}|P|2.5.1|||NE|AL||UNICODE UTF-8`,
-        `SPM|1|${id}||PLAS`, 'OBR|1|||HIVVL^HIV-1 Viral Load',
-        `OBX|1|ST|HIVVL^HIV-1 Viral Load|1|${result}|${isNumber(result) ? 'copies/mL' : ''}|||||F|||||${OPERATOR}|||${time}`
+    build: (samples, time, protocol, messageType) => samples.flatMap(({ id, result }) => {
+      const [type, version] = messageType.split(' ');
+      const isOrderResult = type === 'ORU^R01';
+      // Version 2.3.1 has no name for the structure of a message
+      const structure = version === '2.3.1' ? '' : `^${type.replace('^', '_')}`;
+      return protocol === 'hl7' ? [
+        String.raw`MSH|^~\&|SIMULATOR|LAB|LIS|LAB|${time}||${type}${structure}|${messageId()}|P|${version}|||NE|AL||UNICODE UTF-8`,
+        ...(isOrderResult ? ['PID|1', `OBR|1||${id}|HIVVL^HIV-1 Viral Load|||${time}`] : [`SPM|1|${id}||PLAS`, 'OBR|1|||HIVVL^HIV-1 Viral Load']),
+        `OBX|1|ST|HIVVL^HIV-1 Viral Load|1|${result}|${isNumber(result) ? 'copies/mL' : ''}|||||F|||${isOrderResult ? time : ''}||${OPERATOR}|||${time}`
       ]
       : [
         String.raw`H|\^&|||SIMULATOR^1.0|||||||P|1|${time}`, 'P|1', `O|1|${id}||^^^HIVVL|R||||||||||||||||||||F`,
         `R|1|^^^HIVVL|${result}|${isNumber(result) ? 'copies/mL' : ''}||||F||${OPERATOR}||${time}`, 'L|1|N'
-      ])
+      ];
+    })
   }
 ];
 
@@ -206,5 +213,5 @@ export function sampleMessage(typeId: string, protocol: Protocol, request: Sampl
   const samples = Array.from({ length: count }, (_, index) => ({
     id: sampleIdAfter(request.sampleId, index), result: request.result, test: request.test, index
   }));
-  return type.build(samples, stampOf(request.time), protocol).join('\n');
+  return type.build(samples, stampOf(request.time), protocol, request.messageType ?? 'OUL^R22 2.5.1').join('\n');
 }

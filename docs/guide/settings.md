@@ -10,6 +10,7 @@ This page lists every setting of AckNak.
 | **Analyzer type** | The kind of messages that **Create** makes | Abbott Alinity m |
 | **Name** | The name on the card | The analyzer type, or Test LIS |
 | **Protocol** | HL7, ASTM with checksum, or ASTM without checksum | The first protocol of the analyzer type |
+| **Message type** | Only for "Other instrument" with HL7. `OUL^R22` is for newer analyzers, and `ORU^R01` for older ones. It works for the next message that you create. | `OUL^R22`, HL7 2.5.1 |
 | **AckNak connects as** | **TCP Client** opens the connection. **TCP Server** waits for it. | TCP client for an analyzer, TCP server for a host |
 | **Address of the LIS** or **Address of the analyzer** | For a TCP client: the IP address or name of the other computer | `127.0.0.1` |
 | **Wait on address** | For a TCP server: `127.0.0.1` accepts only this computer, `0.0.0.0` accepts every computer | `127.0.0.1` |
@@ -34,6 +35,7 @@ AckNak does not support serial connections (RS232).
 
 | Setting | Meaning | At first |
 |---|---|---|
+| **The analyzer** | **Sends Results** or **Asks for Orders**. Only with ASTM. | Sends Results |
 | **Test** | Shows when the analyzer type has more than one test | The first test |
 | **Result** | Choose a result from the list, or type your own | The first result |
 | **First sample ID** | With more than one sample, AckNak counts up from here | `SIM-0001` |

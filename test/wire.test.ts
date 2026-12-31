@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { problemsIn, withoutPersonalData } from '../src/core/message';
 import { INSTRUMENT_TYPES, sampleIdAfter, sampleMessage } from '../src/core/samples';
+import type { MessageType } from '../src/shared';
 import { astmParts, checksum, exactBytes, exactParts, hl7Parts, isFramed, visible, withoutFrames } from '../src/core/wire';
 
 const all = (parts: { bytes: Buffer }[]) => Buffer.concat(parts.map(part => part.bytes));
@@ -25,9 +26,19 @@ describe('ASTM', () => {
     assert.equal(parts[1].bytes.toString('latin1'), '\x021R|1\r\x03\r\n');
   });
 
+  it('cuts a long record into frames of 240 bytes, and starts the next record in a new frame', () => {
+    const text = `H|\\^&\nC|1|I|${'x'.repeat(500)}|G\nL|1|N`;
+    const parts = astmParts(text, { withChecksum: true });
+    assert.equal(parts.length, 7);
+    // STX, number, 240 bytes, ETB or ETX, checksum, CR and LF
+    assert.ok(parts.every(({ bytes }) => bytes.length <= 247));
+    assert.deepEqual(parts.slice(1, -1).map(({ bytes }) => bytes.at(-5)), [3, 23, 23, 3, 3]);
+    assert.equal(withoutFrames(visible(all(parts))), text);
+  });
+
   it('cuts a message into frames of 240 bytes, in its own session, as a GeneXpert does', () => {
     const text = sampleMessage('cepheid-genexpert', 'astm-checksum', request());
-    const parts = astmParts(text, { withChecksum: true, frameSize: 240 });
+    const parts = astmParts(text, { withChecksum: true, fillsFrames: true });
     assert.equal(parts.filter(({ bytes }) => bytes[0] === 5).length, 2);
     assert.ok(parts.some(({ bytes }) => bytes.includes(23)));
     assert.equal(withoutFrames(visible(all(parts))), text);
@@ -42,12 +53,27 @@ describe('HL7', () => {
   });
 });
 
+describe('the message type of another instrument', () => {
+  const header = (messageType: MessageType) => sampleMessage('other', 'hl7', request({ messageType })).split('\n')[0].split('|');
+  it('names the type and the version as that version does', () => {
+    assert.deepEqual([header('OUL^R22 2.5.1')[8], header('OUL^R22 2.5.1')[11]], ['OUL^R22^OUL_R22', '2.5.1']);
+    assert.deepEqual([header('ORU^R01 2.4')[8], header('ORU^R01 2.4')[11]], ['ORU^R01^ORU_R01', '2.4']);
+    assert.deepEqual([header('ORU^R01 2.3.1')[8], header('ORU^R01 2.3.1')[11]], ['ORU^R01', '2.3.1']);
+  });
+  it('has the sample ID in the order, where the check and the cleaning find it', () => {
+    const text = sampleMessage('other', 'hl7', request({ sampleId: 'LAB-77', count: 1, messageType: 'ORU^R01 2.3.1' }));
+    assert.match(text, /\nOBR\|1\|\|LAB-77\|/);
+    assert.deepEqual(problemsIn(text, 'hl7'), []);
+    assert.doesNotMatch(withoutPersonalData(text), /LAB-77/);
+  });
+});
+
 describe('a text that is sent exactly as it is', () => {
   for (const type of INSTRUMENT_TYPES) {
     for (const protocol of type.protocols) {
       it(`keeps every byte of ${type.name}, ${protocol}, after it was shown on the screen`, () => {
         const text = sampleMessage(type.id, protocol, request({ test: type.tests[0].name, result: 'É 1' }));
-        const parts = protocol === 'hl7' ? hl7Parts(text) : astmParts(text, { withChecksum: protocol === 'astm-checksum', frameSize: type.frameSize });
+        const parts = protocol === 'hl7' ? hl7Parts(text) : astmParts(text, { withChecksum: protocol === 'astm-checksum', fillsFrames: type.fillsFrames });
         const shown = visible(all(parts));
         assert.ok(isFramed(shown));
         assert.deepEqual(exactBytes(shown), all(parts));
@@ -83,7 +109,7 @@ describe('sample messages', () => {
 
 describe('warnings', () => {
   it('names what is missing, and a message of the other protocol', () => {
-    assert.deepEqual(problemsIn('MSH|^~\\&|A||||||OUL^R22|M1|P\nSPM|1||', 'hl7'), ['No sample ID found (SPM-2 or SAC-3).', 'The message has no result (OBX).']);
+    assert.deepEqual(problemsIn('MSH|^~\\&|A||||||OUL^R22|M1|P\nSPM|1||', 'hl7'), ['No sample ID found (SPM-2, SAC-3 or OBR-3).', 'The message has no result (OBX).']);
     assert.match(problemsIn('H|\\^&\nL|1', 'hl7')[0], /ASTM message/);
     assert.match(problemsIn('MSH|^~\\&|', 'astm-checksum')[0], /HL7 message/);
     assert.deepEqual(problemsIn('H|\\^&\nO|1||\nR|1|x|5\nL|1', 'astm-checksum'), ['An O record has no sample ID.']);

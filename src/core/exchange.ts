@@ -1,8 +1,8 @@
 import type * as net from 'node:net';
-import type { HowToSend, SendOutcome } from '../shared';
+import type { ConnectionState, HowToSend, SendOutcome } from '../shared';
 import { Receiver } from './receiver';
 import { stepOf } from './steps';
-import { visible, type Part } from './wire';
+import { checksum, visible, type Part } from './wire';
 
 interface Times {
   answerMs: number;
@@ -87,7 +87,8 @@ export abstract class Exchange extends Receiver {
       outcome = { ok: false, text: error instanceof Error ? error.message : String(error) };
     }
     this.sending = false;
-    this.log(outcome.ok ? 'ok' : 'problem', outcome.text);
+    // A person who switches the connection off in the middle made no fault
+    this.log(outcome.ok ? 'ok' : (this.state as ConnectionState) === 'stopped' ? 'info' : 'problem', outcome.text);
     this.emit('sending', false);
     return outcome;
   }
@@ -122,16 +123,17 @@ export abstract class Exchange extends Receiver {
   }
 
   private async sendAll(socket: net.Socket, parts: Part[], how: HowToSend): Promise<SendOutcome> {
-    let damage = how === 'checksum';
+    let damage = how === 'checksum' ? wrongChecksum : how === 'number' ? wrongNumber : null;
+    const what = how === 'number' ? 'frame number' : 'checksum';
     let accepted = 0;
     let answers = 0;
-    if (damage && !parts.some(part => damaged(part))) return { ok: false, text: 'Only ASTM frames with a checksum can have a wrong checksum.' };
+    if (damage && !parts.some(part => damage?.(part))) return { ok: false, text: `This message has no ${what}.` };
     for (const part of parts) {
       for (let attempt = 1; ; attempt++) {
-        const wrong = damage ? damaged(part) : null;
+        const wrong = damage?.(part);
         if (wrong) {
-          damage = false;
-          this.log('info', 'The next frame has a wrong checksum on purpose');
+          damage = null;
+          this.log('info', `The next frame has a wrong ${what} on purpose`);
         }
         await this.lateAnswer();
         const asks = part.bytes.length === 1 && part.bytes[0] === 5;
@@ -148,7 +150,7 @@ export abstract class Exchange extends Receiver {
           accepted++;
           break;
         }
-        if (wrong && answer === '\x06') return { ok: false, text: `The ${this.other} accepted a frame with a wrong checksum.` };
+        if (wrong && answer === '\x06') return { ok: false, text: `The ${this.other} accepted a frame with a wrong ${what}.` };
         if (answer === '\x06') break;
         if (answer === '\x05') {
           if (this.self === 'host') throw new LineTaken();
@@ -236,10 +238,18 @@ export abstract class Exchange extends Receiver {
 }
 
 /** The same frame with a wrong checksum, or null for a part without a checksum. */
-function damaged(part: Part): Buffer | null {
+function wrongChecksum(part: Part): Buffer | null {
   const text = part.bytes.toString('latin1');
   const found = /^(\x02[^]*[\x03\x17])([0-9A-Fa-f]{2})(\r?\n?)$/.exec(text);
   return found && Buffer.from(found[1] + (found[2] === '00' ? '01' : '00') + found[3], 'latin1');
+}
+
+/** The same frame with a number that does not come next, or null for a part that is no frame. */
+function wrongNumber(part: Part): Buffer | null {
+  const found = /^\x02([0-7])([^]*[\x03\x17])([0-9A-Fa-f]{2})?(\r?\n?)$/.exec(part.bytes.toString('latin1'));
+  if (!found) return null;
+  const counted = Buffer.from((Number(found[1]) + 3) % 8 + found[2], 'latin1');
+  return Buffer.concat([Buffer.from([2]), counted, Buffer.from((found[3] ? checksum(counted) : '') + found[4])]);
 }
 
 function problemWithAnswer(answer: string, id?: string): string | null {

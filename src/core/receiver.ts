@@ -22,6 +22,7 @@ export abstract class Receiver extends Connection {
   private isOpen = false;
   private message = '';
   private lastFrame = '';
+  private frameNumber = 0;
   private refused = false;
   private told = false;
   /** Answers go out in the order the parts came, also when they are late. */
@@ -75,7 +76,7 @@ export abstract class Receiver extends Connection {
   // ---- HL7 ----
 
   private readHl7(socket: net.Socket): void {
-    if (this.inbox.includes(ENQ)) this.tell(`This looks like ASTM, but this ${this.self} uses HL7.`);
+    if (this.inbox.includes(ENQ)) this.tell(`This looks like ASTM, but this ${this.self} uses HL7.`, 'astm-checksum');
     for (let end; (end = this.inbox.indexOf('\x1c')) !== -1;) {
       const block = this.inbox.slice(0, end);
       this.inbox = this.inbox.slice(end + (this.inbox[end + 1] === '\r' ? 2 : 1));
@@ -92,9 +93,10 @@ export abstract class Receiver extends Connection {
       if (!separator) this.log('problem', 'The message does not start with MSH.');
       const fields = separator ? header.split(separator) : [];
       const s = separator || '|';
+      const [, event, structure] = (fields[8] ?? '').split(header[4]);
       const reason = separator ? 'Refused on purpose' : 'The message does not start with MSH';
       const answer = [
-        ['MSH', fields[1] ?? '^~\\&', 'ACKNAK', '', fields[2] ?? '', fields[3] ?? '', stampOf(new Date()), '', 'ACK', `ACK${Date.now()}`, fields[10] || 'P', fields[11] || '2.5.1'].join(s),
+        ['MSH', fields[1] ?? '^~\\&', 'ACKNAK', '', fields[2] ?? '', fields[3] ?? '', stampOf(new Date()), '', ['ACK', ...(event ? [event] : []), ...(event && structure ? ['ACK'] : [])].join(header[4]), `ACK${Date.now()}`, fields[10] || 'P', fields[11] || '2.5.1'].join(s),
         ['MSA', refuse ? 'AR' : 'AA', fields[9] ?? '', ...(refuse ? [reason] : [])].join(s)
       ].join('\r');
       if (this.closesNow(socket)) return;
@@ -108,13 +110,14 @@ export abstract class Receiver extends Connection {
 
   private readAstm(socket: net.Socket): void {
     const withChecksum = this.protocol === 'astm-checksum';
-    if (this.inbox.includes('\x0b')) this.tell(`This looks like HL7, but this ${this.self} uses ASTM.`);
+    if (this.inbox.includes('\x0b')) this.tell(`This looks like HL7, but this ${this.self} uses ASTM.`, 'hl7');
     while (this.inbox) {
       const first = this.inbox[0];
       if (first === ENQ) {
         this.take(1);
         this.message = this.lastFrame = '';
         this.receiving = true;
+        this.frameNumber = 0;
         this.reply(socket, Buffer.from(ACK, 'latin1'));
       } else if (first === EOT) {
         this.take(1);
@@ -155,12 +158,22 @@ export abstract class Receiver extends Connection {
       this.reply(socket, Buffer.from(NAK, 'latin1'));
       return;
     }
+    // A frame that comes again, because its answer was lost, counts one time
+    const again = frame === this.lastFrame;
+    const next = (this.frameNumber + 1) % 8;
+    if (this.receiving && !again && frame[1] !== String(next)) {
+      this.log('problem', `The frame number is ${visible(Buffer.from(frame[1], 'latin1'))}, but ${next} is correct.`);
+      this.reply(socket, Buffer.from(NAK, 'latin1'));
+      return;
+    }
     if (this.refusesNow()) {
       this.reply(socket, Buffer.from(NAK, 'latin1'));
       return;
     }
-    // A frame that comes again, because its answer was lost, counts one time
-    if (frame !== this.lastFrame) this.message += frame.slice(2, -1);
+    if (!again) {
+      this.message += frame.slice(2, -1);
+      this.frameNumber = next;
+    }
     if (this.message.length > LARGEST_MESSAGE) {
       this.tooLong(socket);
       return;
@@ -218,8 +231,9 @@ export abstract class Receiver extends Connection {
   }
 
   /** The same problem again and again tells nothing new. */
-  private tell(problem: string): void {
-    if (!this.told) this.log('problem', problem);
+  private tell(problem: string, suggested?: Protocol): void {
+    // The type of an analyzer decides its protocol, so only a host can change it
+    if (!this.told) this.log('problem', problem, '', this.self === 'host' ? suggested : undefined);
     this.told = true;
   }
 }

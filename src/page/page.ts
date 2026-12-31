@@ -1,4 +1,4 @@
-import type { ConnectionState, HowToAnswer, HowToSend, InstrumentSettings, LogEntry, Order, Protocol, Role, Run, SavedMessage, Theme, TypeInfo } from '../shared';
+import type { ConnectionState, HowToAnswer, HowToSend, InstrumentSettings, LogEntry, MessageType, Order, Protocol, Role, Run, SavedMessage, Theme, TypeInfo } from '../shared';
 import { byId, element, fieldRow, icon, problemLine } from './dom.js';
 import { openReader } from './reader.js';
 import { MessageScreen } from './screen.js';
@@ -146,13 +146,20 @@ function select(instrument: InstrumentSettings | undefined): void {
     byId<HTMLSelectElement>('test').replaceChildren(...tests.map(({ name }) => new Option(name)));
     byId('test-field').hidden = tests.length < 2;
     showResults();
-    byId<HTMLSelectElement>('how').querySelector<HTMLOptionElement>('[value=checksum]')!.disabled = instrument.protocol !== 'astm-checksum';
-    if (byId<HTMLSelectElement>('how').selectedOptions[0]?.disabled) byId<HTMLSelectElement>('how').value = 'normal';
+    showFaults();
     byId('exact').checked = instrument.exact;
     showText(instrument.message);
   }
   showLog();
   showState(instrument.id);
+}
+
+/** Only ASTM has frame numbers, and not every ASTM connection has checksums. */
+function showFaults(): void {
+  const how = byId<HTMLSelectElement>('how');
+  how.querySelector<HTMLOptionElement>('[value=checksum]')!.disabled = selected!.protocol !== 'astm-checksum';
+  how.querySelector<HTMLOptionElement>('[value=number]')!.disabled = selected!.protocol === 'hl7';
+  if (how.selectedOptions[0]?.disabled) how.value = 'normal';
 }
 
 /** Puts a text on the screen, with the cursor at its start. */
@@ -325,6 +332,13 @@ function entryLine(entry: LogEntry, isNew: boolean): HTMLLIElement {
     content.trimEnd().split(CODES).forEach((piece, index) => raw.append(index % 2 ? element('b', '', piece) : piece));
     what.append(raw);
   }
+  const { suggested } = entry;
+  if (suggested) {
+    const change = element('button', 'change', `Change to ${PROTOCOLS[suggested].split(' ')[0]}`);
+    change.type = 'button';
+    change.addEventListener('click', () => void changeProtocol(suggested));
+    what.append(change);
+  }
   line.append(element('time', '', timeOf(at)), element('span', 'who', kind === 'sent' ? 'Sent' : kind === 'received' ? 'Received' : ''), what);
   return line;
 }
@@ -467,6 +481,7 @@ function openSettings(instrument: InstrumentSettings | null): void {
   byId('set-host').value = instrument?.host ?? '127.0.0.1';
   byId('set-host').setAttribute('list', 'own-addresses');
   byId('set-port').value = String(instrument?.port ?? nextPort());
+  byId<HTMLSelectElement>('set-message-type').value = instrument?.messageType ?? 'OUL^R22 2.5.1';
   showProtocols(instrument?.protocol);
   showRole();
   settings.showModal();
@@ -484,7 +499,13 @@ function showProtocols(protocol?: Protocol): void {
   const field = byId<HTMLSelectElement>('set-protocol');
   field.replaceChildren(...options(protocols.map(name => [name, PROTOCOLS[name]])));
   field.value = protocol && protocols.includes(protocol) ? protocol : protocols[0];
+  showMessageType();
 }
+/** The other types have the message type of the real instrument. */
+function showMessageType(): void {
+  byId('message-type-field').hidden = setRole() === 'host' || byId<HTMLSelectElement>('set-type').value !== 'other' || byId<HTMLSelectElement>('set-protocol').value !== 'hl7';
+}
+byId<HTMLSelectElement>('set-protocol').addEventListener('change', showMessageType);
 
 /** Says what is wrong with the address and the port. */
 function showProblem(problem = '', stops = true): void {
@@ -539,6 +560,7 @@ settings.querySelector('form')!.addEventListener('submit', async event => {
     name: byId('set-name').value.trim() || freeName(),
     type: byId<HTMLSelectElement>('set-type').value,
     protocol: byId<HTMLSelectElement>('set-protocol').value as Protocol,
+    messageType: byId<HTMLSelectElement>('set-message-type').value as MessageType,
     mode: setMode(),
     host: byId('set-host').value.trim(),
     port: Number(byId('set-port').value)
@@ -577,7 +599,7 @@ byId('remove').addEventListener('click', async () => {
 });
 /** One analyzer and one host that talk to each other. */
 byId('example').addEventListener('click', async () => {
-  const common = { protocol: 'astm-checksum' as const, host: '127.0.0.1', port: await simulator.freePort(nextPort()), message: '', exact: false, answer: 'normal' as const, orders: [] };
+  const common = { protocol: 'astm-checksum' as const, host: '127.0.0.1', port: await simulator.freePort(nextPort()), message: '', exact: false, answer: 'normal' as const, orders: [], messageType: 'OUL^R22 2.5.1' as const };
   const type = types.find(({ id }) => id === 'abbott-m2000')!;
   instruments.push(
     { id: crypto.randomUUID(), role: 'analyzer', name: type.name, type: type.id, mode: 'client', ...common },
@@ -614,7 +636,7 @@ async function createMessage(): Promise<void> {
   const time = byId('time').value;
   setMessage(await simulator.sample(selected!.type, selected!.protocol, {
     sampleId: byId('sample-id').value.trim(), count: Number(byId('count').value), test: byId<HTMLSelectElement>('test').value,
-    result: byId('result').value.trim(), time: time ? new Date(time).getTime() : Date.now()
+    result: byId('result').value.trim(), time: time ? new Date(time).getTime() : Date.now(), messageType: selected!.messageType
   }));
 }
 
@@ -685,13 +707,14 @@ byId('exact').addEventListener('change', () => {
   saveSoon();
   showChecksum();
 });
-byId('checksum').addEventListener('change', async () => {
-  selected!.protocol = byId('checksum').value as Protocol;
+async function changeProtocol(protocol: Protocol): Promise<void> {
+  selected!.protocol = protocol;
+  showDevices();
+  select(selected);
   // The main program reads the protocol from the saved settings
   await saveInstruments();
-  byId<HTMLSelectElement>('how').querySelector<HTMLOptionElement>('[value=checksum]')!.disabled = selected!.protocol !== 'astm-checksum';
-  if (byId<HTMLSelectElement>('how').selectedOptions[0]?.disabled) byId<HTMLSelectElement>('how').value = 'normal';
-});
+}
+byId('checksum').addEventListener('change', () => void changeProtocol(byId('checksum').value as Protocol));
 byId<HTMLSelectElement>('answer').addEventListener('change', () => {
   selected!.answer = byId<HTMLSelectElement>('answer').value as HowToAnswer;
   void saveInstruments();

@@ -18,6 +18,7 @@ Choose one of these beside **Send**, then select **Send**.
 | **In small pieces, slowly** | A slow network | Save the result one time |
 | **Two times** | The same message again | Not make two results |
 | **One wrong checksum, then correct** | A damaged message. Only for ASTM with checksum. | Refuse the wrong part, and accept the correct one |
+| **One wrong frame number, then correct** | A part of the message that got lost. Only for ASTM. | Refuse the wrong part, and accept the correct one |
 | **Close the connection in the middle** | A power cut or a broken cable | Not save half of a result, and accept the next connection |
 
 ## Faults of a host

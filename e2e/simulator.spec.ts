@@ -420,3 +420,34 @@ test('a host gives the test orders that an analyzer asks for, and keeps them aft
   await expect(page.getByRole('list', { name: 'Test orders' })).toContainText('S-77');
   await expect(page.getByRole('button', { name: 'Send Orders' })).toBeDisabled();
 });
+
+test('another instrument sends the older HL7 type, and a host changes to it with one click', async () => {
+  const port = await freePort();
+  await add('Host', '', port, { role: 'Host (LIS)', protocol: 'astm-checksum' });
+  await power('Host');
+  await page.getByRole('button', { name: 'Add Connection' }).click();
+  await expect(page.getByLabel('Message type')).toBeHidden();
+  await page.getByLabel('Analyzer type').selectOption('other');
+  await page.getByLabel('Message type').selectOption('ORU^R01 2.3.1');
+  await page.locator('#set-name').fill('Old Analyzer');
+  await page.getByLabel('Port').fill(String(port));
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(message()).toHaveValue(/ORU\^R01\|SIM[^|]+\|P\|2\.3\.1/);
+  await expect(page.locator('#problems li')).toHaveCount(0);
+  await power('Old Analyzer');
+  await expect(page.locator('.device.connected')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+
+  await device('Host').getByRole('button', { name: 'Host', exact: true }).click();
+  await page.getByRole('button', { name: 'Change to HL7' }).click();
+  await expect(device('Host')).toContainText('HL7');
+  // The first message got no answer, so a new connection sends it again
+  await power('Old Analyzer');
+  await expect(device('Old Analyzer')).toContainText('Off');
+  await power('Old Analyzer');
+  await expect(page.locator('.device.connected')).toHaveCount(2);
+  await device('Old Analyzer').getByRole('button', { name: 'Old Analyzer', exact: true }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(conversation()).toContainText('The LIS accepted the message.');
+  await expect(conversation()).toContainText('ACK^R01');
+});

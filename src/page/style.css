@@ -208,6 +208,9 @@ section { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; min-
 .entries .ok .raw, .entries .problem .raw { justify-self: start; padding: 0.2rem 0.6rem; border: 2px solid; border-radius: 6px; font: 700 1rem/1.3 var(--text); }
 .entries .ok .raw { color: var(--ok); }
 .entries .problem .raw { color: var(--bad); }
+/* A button in the log, only in the conversation that is still open */
+.change { margin-top: 0.35rem; border: 1px solid var(--line); background: var(--device); font: 600 1rem var(--text); }
+#run-entries .change { display: none; }
 .no-codes .entries .raw b, .no-codes .entries .codes-only { display: none; }
 .foot { display: flex; justify-content: end; gap: 0.1rem; padding: 0.3rem 0.6rem; border-top: 1px solid var(--dash); }
 .foot button { padding: 0 0.5rem; color: var(--soft); }

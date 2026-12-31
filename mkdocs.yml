@@ -47,6 +47,7 @@ nav:
   - Tasks:
       - Test a LIS: guide/test-a-lis.md
       - Test an analyzer: guide/test-an-analyzer.md
+      - Give and ask for test orders: guide/test-orders.md
       - Send your own message: guide/own-message.md
       - Read a message: guide/read-a-message.md
       - Test faults on purpose: guide/test-faults.md

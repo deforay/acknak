@@ -5,13 +5,15 @@ export type ConnectionState = 'stopped' | 'waiting' | 'connected';
 export type Role = 'analyzer' | 'host';
 /** `client`: AckNak connects to the other side. `server`: the other side connects to AckNak. */
 export interface Address { mode: 'client' | 'server'; host: string; port: number }
-export type HowToSend = 'normal' | 'pieces' | 'twice' | 'stop' | 'checksum';
+export type HowToSend = 'normal' | 'pieces' | 'twice' | 'stop' | 'checksum' | 'number';
+/** The kind of HL7 message for results, with its version. OUL^R22 came with version 2.5. */
+export type MessageType = 'OUL^R22 2.5.1' | 'ORU^R01 2.5.1' | 'ORU^R01 2.4' | 'ORU^R01 2.3.1';
 export type HowToAnswer = 'normal' | 'refuse-once' | 'refuse' | 'late' | 'silent' | 'close';
 /** A problem stops the saving. A warning does not. */
 export interface AddressCheck { problem?: string; warning?: string }
 export type Theme = 'light' | 'dark' | 'system';
-/** `step` says in plain words what was sent or received. */
-export interface LogEntry { at: number; kind: 'sent' | 'received' | 'info' | 'ok' | 'problem'; text: string; step?: string }
+/** `step` says in plain words what was sent or received. `suggested` is the protocol that the other side seems to use. */
+export interface LogEntry { at: number; kind: 'sent' | 'received' | 'info' | 'ok' | 'problem'; text: string; step?: string; suggested?: Protocol }
 /** The tests that a host wants for one sample. */
 export interface Order { sampleId: string; tests: string[] }
 export interface SendOutcome { ok: boolean; text: string }
@@ -23,6 +25,7 @@ export interface InstrumentSettings extends Address {
   name: string;
   type: string;
   protocol: Protocol;
+  messageType: MessageType;
   answer: HowToAnswer;
   message: string;
   exact: boolean;
@@ -74,7 +77,7 @@ export interface SimulatorApi {
   start(id: string): Promise<void>;
   stop(id: string): Promise<void>;
   send(id: string, text: string, exact: boolean, how: HowToSend): Promise<SendOutcome>;
-  sample(type: string, protocol: Protocol, request: { sampleId: string; count: number; test: string; result: string; time: number }): Promise<string>;
+  sample(type: string, protocol: Protocol, request: { sampleId: string; count: number; test: string; result: string; time: number; messageType: MessageType }): Promise<string>;
   /** The message of an analyzer that asks for test orders. */
   request(sampleId: string, count: number): Promise<string>;
   /** A host sends all its orders, although the analyzer did not ask. */

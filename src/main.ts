@@ -69,8 +69,8 @@ function partsOf(settings: InstrumentSettings, text: string, exact: boolean) {
   if (exact) return exactParts(text, settings.protocol);
   const message = isFramed(text) ? withoutFrames(text) : text;
   if (settings.protocol === 'hl7') return hl7Parts(message);
-  const frameSize = INSTRUMENT_TYPES.find(type => type.id === settings.type)?.frameSize;
-  return astmParts(message, { withChecksum: settings.protocol === 'astm-checksum', frameSize });
+  const fillsFrames = INSTRUMENT_TYPES.find(type => type.id === settings.type)?.fillsFrames;
+  return astmParts(message, { withChecksum: settings.protocol === 'astm-checksum', fillsFrames });
 }
 
 function answerPage(): void {

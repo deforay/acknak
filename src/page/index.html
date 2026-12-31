@@ -85,6 +85,7 @@
           <option value="pieces">In small pieces, slowly</option>
           <option value="twice">Two times</option>
           <option value="checksum">One wrong checksum, then correct</option>
+          <option value="number">One wrong frame number, then correct</option>
           <option value="stop">Close the connection in the middle</option>
         </select>
         <select id="answer" aria-label="How to answer">
@@ -159,7 +160,16 @@
       <p id="role-help" class="help"></p>
       <label id="type-field">Analyzer type <select id="set-type"></select></label>
       <label>Name <input id="set-name" required maxlength="60"></label>
+      <div class="row">
       <label>Protocol <select id="set-protocol"></select></label>
+      <label id="message-type-field">Message type
+        <select id="set-message-type">
+          <option value="OUL^R22 2.5.1">OUL^R22, HL7 2.5.1</option>
+          <option value="ORU^R01 2.5.1">ORU^R01, HL7 2.5.1</option>
+          <option value="ORU^R01 2.4">ORU^R01, HL7 2.4</option>
+          <option value="ORU^R01 2.3.1">ORU^R01, HL7 2.3.1</option>
+        </select></label>
+      </div>
       <fieldset>
         <legend>AckNak connects as</legend>
         <div class="switch-group words wide">

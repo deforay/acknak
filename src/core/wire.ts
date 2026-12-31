@@ -54,29 +54,34 @@ function messagesIn(text: string, isHeader: (line: string) => boolean): string[]
   return messages;
 }
 
+/** The longest text of a frame. The first edition of the standard allows 240, and later editions allow more. */
+const FRAME_SIZE = 240;
+
 export interface AstmStyle {
   withChecksum: boolean;
   /**
-   * Fills frames to this many bytes, and sends each message in its own
-   * session, as the GeneXpert does. Without it, one frame holds one record
-   * and one session holds all messages.
+   * Fills each frame with as much of the message as fits, and sends each
+   * message in its own session, as the GeneXpert does. Without it, each record
+   * starts a new frame, and one session holds all messages.
    */
+  fillsFrames?: boolean;
   frameSize?: number;
 }
 
-export function astmParts(text: string, { withChecksum, frameSize }: AstmStyle): Part[] {
-  const messages = messagesIn(text, line => /^H\|/.test(line));
-  const sessions = frameSize
-    ? messages.map(records => {
-      const stream = Buffer.from(records.map(record => record + CR).join(''));
-      const bodies: Buffer[] = [];
-      for (let start = 0; start < stream.length; start += frameSize) bodies.push(stream.subarray(start, start + frameSize));
-      return bodies.map((body, index) => frame(index + 1, body, withChecksum, index === bodies.length - 1));
-    })
-    : messages.length ? [messages.flat().map((record, index) => frame(index + 1, Buffer.from(record + CR), withChecksum))] : [];
+/** Cuts a text into the bodies of frames. Only the last one ends the text. */
+function cut(text: string, size: number): { body: Buffer; last: boolean }[] {
+  const bytes = Buffer.from(text);
+  const bodies: { body: Buffer; last: boolean }[] = [];
+  for (let start = 0; start < bytes.length; start += size) bodies.push({ body: bytes.subarray(start, start + size), last: start + size >= bytes.length });
+  return bodies;
+}
+
+export function astmParts(text: string, { withChecksum, fillsFrames, frameSize = FRAME_SIZE }: AstmStyle): Part[] {
+  const messages = messagesIn(text, line => /^H\|/.test(line)).map(records => records.map(record => record + CR));
+  const sessions = fillsFrames ? messages.map(records => cut(records.join(''), frameSize)) : messages.length ? [messages.flat().flatMap(record => cut(record, frameSize))] : [];
   return sessions.flatMap(frames => [
     { bytes: ENQ, answer: 'astm' as const },
-    ...frames.map(bytes => ({ bytes, answer: 'astm' as const })),
+    ...frames.map(({ body, last }, index) => ({ bytes: frame(index + 1, body, withChecksum, last), answer: 'astm' as const })),
     { bytes: EOT, answer: 'none' as const }
   ]);
 }

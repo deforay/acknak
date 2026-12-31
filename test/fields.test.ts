@@ -47,7 +47,7 @@ describe('the field at the cursor', () => {
     const type = INSTRUMENT_TYPES.find(({ id }) => id === 'cepheid-genexpert')!;
     const plain = sampleMessage(type.id, 'astm-checksum', { sampleId: 'S1', count: 1, test: type.tests[0].name, result: '1234.56', time: new Date() });
     for (const frameSize of [240, 97, 31]) {
-      const framed = visible(Buffer.concat(astmParts(plain, { withChecksum: true, frameSize }).map(({ bytes }) => bytes)));
+      const framed = visible(Buffer.concat(astmParts(plain, { withChecksum: true, fillsFrames: true, frameSize }).map(({ bytes }) => bytes)));
       const names = (text: string) => [...new Set(Array.from(text, (_, place) => {
         const found = explain(text, place);
         return found && `${found.fields[found.field].id}=${found.fields[found.field].value}`;
@@ -71,7 +71,7 @@ describe('the field at the cursor', () => {
   });
 
   it('explains every record, with the same result as at the cursor', () => {
-    for (const text of [HL7, ASTM, `${HL7}\n\n  ${ASTM}`, visible(Buffer.concat(astmParts(ASTM, { withChecksum: true, frameSize: 30 }).map(({ bytes }) => bytes)))]) {
+    for (const text of [HL7, ASTM, `${HL7}\n\n  ${ASTM}`, visible(Buffer.concat(astmParts(ASTM, { withChecksum: true, fillsFrames: true, frameSize: 30 }).map(({ bytes }) => bytes)))]) {
       const records = explainAll(text);
       assert.deepEqual(records.map(({ record }) => record).join(' ').replace('MSH SPM OBX H', 'H').replace('MSH SPM OBX', 'all'), text.startsWith('MSH') && !text.includes('H|\\') ? 'all' : 'H P O R L');
       for (const { fields } of records) for (const [index, { place, value }] of fields.entries()) {

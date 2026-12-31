@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0, a new middle number can also change how something works.
 
+## 0.5.0
+
+- Test orders with ASTM. A host has a list of **Orders**. It answers an analyzer that asks for the tests of a sample, and it can also send the orders without a question.
+- An analyzer can ask for orders: select **Create**, then **Asks for Orders**.
+- **Message type** for the analyzer type "Other instrument": `OUL^R22` with HL7 2.5.1, or `ORU^R01` with HL7 2.3.1, 2.4 or 2.5.1.
+- When a message has the other protocol, the conversation has a button that changes the host to it.
+- The host refuses an ASTM frame with a wrong number. The analyzer has a new choice, **One wrong frame number, then correct**.
+- Long ASTM records are cut into frames of 240 characters.
+- The answer to an HL7 message names its event, such as `ACK^R01`.
+- A very long answer without an end does not stop AckNak any more.
+- A connection that you switch off while it sends shows **Off**, and not **Cannot start**.
+
 ## 0.4.0
 
 - Calmer window. Only **Send** is a raised button, and the message has more space.

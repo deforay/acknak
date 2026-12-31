@@ -29,12 +29,13 @@ One side must be a TCP client and the other side a TCP server. Two clients never
 
 | You see | Do this |
 |---|---|
-| **This looks like ASTM, but this host uses HL7.** | Change the protocol in the settings of the host. |
-| **This looks like HL7, but this host uses ASTM.** | Change the protocol in the settings of the host. |
+| **This looks like ASTM, but this host uses HL7.** | Select **Change to ASTM** below this line, and send the message again. |
+| **This looks like HL7, but this host uses ASTM.** | Select **Change to HL7** below this line, and send the message again. |
+| **The frame number is ..., but ... is correct.** | The analyzer does not count its frames as ASTM asks. Save the run, and ask the maker of the analyzer. |
 | **The checksum is ..., but ... is correct.** | If the analyzer sends no checksums, choose **Without checksum**. |
 | **This text came without a frame (STX to ETX), so the host does not read it.** | The analyzer does not use the usual ASTM frames. Save the run, and ask the maker of the analyzer. |
 | **The message does not start with MSH.** | The text is not a complete HL7 message. |
-| **The message is longer than 10 MB. The host closes the connection.** | Send fewer results in one message. |
+| **The message is longer than 10 MB. AckNak closes the connection.** | Send fewer results in one message. |
 | **A new connection replaces the one before** | A host takes one connection at a time. Add one host with its own port for each analyzer. |
 
 ## Something else

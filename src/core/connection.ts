@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import * as net from 'node:net';
-import type { Address, ConnectionState, LogEntry } from '../shared';
+import type { Address, ConnectionState, LogEntry, Protocol } from '../shared';
 import { stepOf } from './steps';
 import { visible } from './wire';
 
@@ -115,8 +115,8 @@ export abstract class Connection extends EventEmitter<Events> {
     this.ended();
   }
 
-  protected log(kind: LogEntry['kind'], text: string, step = ''): void {
-    this.emit('log', { at: Date.now(), kind, text, ...(step ? { step } : {}) });
+  protected log(kind: LogEntry['kind'], text: string, step = '', suggested?: Protocol): void {
+    this.emit('log', { at: Date.now(), kind, text, ...(step ? { step } : {}), ...(suggested ? { suggested } : {}) });
   }
 
   private changeState(state: ConnectionState): void {

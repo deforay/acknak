@@ -54,7 +54,7 @@ describe('AckNak as host', () => {
       const { analyzer, received } = await pair(protocol, 'normal', hostIsServer);
       for (const type of INSTRUMENT_TYPES.filter(({ protocols }) => protocols.includes(protocol))) {
         const text = sampleMessage(type.id, protocol, { sampleId: 'É-1', count: 1, test: type.tests[0].name, result: type.tests[0].results[0], time: new Date() });
-        const parts = protocol === 'hl7' ? hl7Parts(text) : astmParts(text, { withChecksum: protocol === 'astm-checksum', frameSize: type.frameSize });
+        const parts = protocol === 'hl7' ? hl7Parts(text) : astmParts(text, { withChecksum: protocol === 'astm-checksum', fillsFrames: type.fillsFrames });
         for (const how of ['normal', 'pieces'] as const) {
           received.length = 0;
           assert.equal((await analyzer.send(parts, how)).ok, true, type.id);
@@ -71,6 +71,22 @@ describe('AckNak as host', () => {
     await pause(15);
     assert.deepEqual(received, [ASTM]);
     assert.match(log.find(({ kind }) => kind === 'problem')!.text, /^The checksum is \w\w, but \w\w is correct\.$/);
+  });
+
+  it('refuses a wrong frame number, and takes the correct frame after it', async () => {
+    for (const protocol of ['astm-checksum', 'astm-nonchecksum'] as const) {
+      const { analyzer, received, log } = await pair(protocol);
+      assert.equal((await analyzer.send(partsOf(protocol), 'number')).ok, true);
+      await pause(15);
+      assert.deepEqual(received, [ASTM]);
+      assert.equal(log.find(({ kind }) => kind === 'problem')!.text, 'The frame number is 4, but 1 is correct.');
+    }
+  });
+
+  it('names the event of an HL7 message in the answer, as the message does', async () => {
+    const { analyzer, log } = await pair('hl7');
+    for (const type of ['ORU^R01', 'OUL^R22^OUL_R22', 'ORU']) await analyzer.send(partsOf('hl7', HL7.replace('OUL^R22', type)));
+    assert.deepEqual(log.filter(({ kind }) => kind === 'sent').map(({ text }) => text.split('|')[8]), ['ACK^R01', 'ACK^R22^ACK', 'ACK']);
   });
 
   it('refuses one time, or always', async () => {
@@ -154,10 +170,10 @@ describe('AckNak as host', () => {
   it('says when the analyzer uses the other protocol', async () => {
     const hl7 = await pair('hl7');
     await hl7.analyzer.send(partsOf('astm-checksum'));
-    assert.ok(hl7.log.some(({ text }) => text === 'This looks like ASTM, but this host uses HL7.'));
+    assert.equal(hl7.log.find(({ text }) => text === 'This looks like ASTM, but this host uses HL7.')?.suggested, 'astm-checksum');
     const astm = await pair('astm-checksum');
     await astm.analyzer.send(partsOf('hl7'));
-    assert.ok(astm.log.some(({ text }) => text === 'This looks like HL7, but this host uses ASTM.'));
+    assert.equal(astm.log.find(({ text }) => text === 'This looks like HL7, but this host uses ASTM.')?.suggested, 'hl7');
     assert.deepEqual([hl7.received, astm.received], [[], []]);
   });
 
@@ -165,7 +181,7 @@ describe('AckNak as host', () => {
     const { analyzer, log } = await pair('hl7');
     const answers = () => log.filter(({ kind }) => kind === 'sent').map(({ text }) => text);
     await analyzer.send(hl7Parts('MSH$^~\\&$A$B$C$D$2026$$OUL^R22$M7$T$2.4\nOBX$1'));
-    assert.match(answers()[0], /MSH\$\^~\\&\$ACKNAK\$\$A\$B\$\d{14}\$\$ACK\$ACK\d+\$T\$2\.4/);
+    assert.match(answers()[0], /MSH\$\^~\\&\$ACKNAK\$\$A\$B\$\d{14}\$\$ACK\^R22\$ACK\d+\$T\$2\.4/);
     assert.match(answers()[0], /MSA\$AA\$M7/);
     await analyzer.send([{ bytes: Buffer.from('\x0bPID|1\r\x1c\r'), answer: 'hl7' }]);
     assert.match(answers()[1], /MSA\|AR/);
