@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0, a new middle number can also change how something works.
 
-## Unreleased
+## 0.6.0
 
 - Test orders with HL7, in the format IHE LAW. A host answers the question of an analyzer (`QBP^Q11`) with its orders (`OML^O33`). It can also send the orders without a question.
 - An HL7 analyzer can ask for orders and accept them.
