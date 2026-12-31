@@ -249,4 +249,22 @@ describe('test orders', () => {
     }
     assert.equal(requestedIn(ASTM), null);
   });
+
+  it('reads very many orders for one sample quickly', () => {
+    const text = 'H|\\^&\n' + 'O|1|S-1||^^^A\n'.repeat(60_000);
+    const start = performance.now();
+    assert.equal(orderedIn(text)[0].tests.length, 60_000);
+    // Copying the list again for each record takes many seconds
+    assert.ok(performance.now() - start < 2_000);
+  });
+
+  it('closes the connection when an answer has no end', async () => {
+    const server = net.createServer(socket => socket.on('error', () => {}).on('data', () => socket.write('x'.repeat(400 * 1024)))).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const analyzer = new SimulatedInstrument({ answerMs: 1_500, reconnectMs: 5_000 });
+    closers.push(() => analyzer.stop(), () => server.close());
+    analyzer.start({ mode: 'client', host: '127.0.0.1', port: (server.address() as net.AddressInfo).port });
+    while (analyzer.state !== 'connected') await pause(5);
+    assert.deepEqual(await analyzer.send(partsOf('hl7')), { ok: false, text: 'The connection closed before the LIS answered.' });
+  });
 });

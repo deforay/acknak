@@ -5,6 +5,12 @@ import { linesOf, stampOf } from './wire';
 /** What an analyzer asks for: the samples, or all orders that the host has. */
 export interface Requested { all: boolean; samples: string[][]; name: string }
 
+/** A list for the conversation. A very long one shows only its start. */
+export function shortList(items: string[]): string {
+  const shown = items.slice(0, 10).map(item => item.length > 100 ? `${item.slice(0, 100)}...` : item).join(', ');
+  return items.length > 10 ? `${shown} and ${items.length - 10} more` : shown;
+}
+
 /** The records of an ASTM message. Each header names its own separators: field, repeat, component. */
 function recordsOf(text: string): { type: string; fields: string[]; repeat: string; component: string }[] {
   let [separator, repeat, component] = '|\\^';
@@ -23,11 +29,12 @@ export function requestedIn(text: string): Requested | null {
   const samples = queries.flatMap(({ fields, repeat, component }) => (fields[2] ?? '').split(repeat)
     .map(sample => sample.split(component).map(part => part.trim()).filter(Boolean))).filter(parts => parts.length);
   const all = samples.length === 0 || samples.some(parts => parts.some(part => part.toUpperCase() === 'ALL'));
-  return { all, samples, name: all ? 'all samples' : samples.map(parts => parts.join(' ')).join(', ') };
+  return { all, samples, name: all ? 'all samples' : shortList(samples.map(parts => parts.join(' '))) };
 }
 
 export function ordersFor(orders: Order[], { all, samples }: Requested): Order[] {
-  return all ? orders : orders.filter(({ sampleId }) => samples.some(parts => parts.includes(sampleId)));
+  const asked = new Set(samples.flat());
+  return all ? orders : orders.filter(({ sampleId }) => asked.has(sampleId));
 }
 
 export function orderedIn(text: string): Order[] {
@@ -36,7 +43,9 @@ export function orderedIn(text: string): Order[] {
     const sampleId = (fields[2] ?? '').split(component).find(Boolean);
     if (type !== 'O' || !sampleId) continue;
     const tests = (fields[4] ?? '').split(repeat).map(test => test.split(component).find(Boolean) ?? '').filter(Boolean);
-    orders.set(sampleId, [...orders.get(sampleId) ?? [], ...tests]);
+    const known = orders.get(sampleId);
+    if (known) for (const test of tests) known.push(test);
+    else orders.set(sampleId, tests);
   }
   return [...orders].map(([sampleId, tests]) => ({ sampleId, tests }));
 }

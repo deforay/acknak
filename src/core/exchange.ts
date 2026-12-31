@@ -17,6 +17,8 @@ interface Times {
 }
 const TIMES: Times = { answerMs: 30_000, reconnectMs: 2_000, pieceMs: 15, lateMs: 5_000, settleMs: 500, againMs: 1_000 };
 const MOST_TRIES = 6;
+/** An answer is one character or one short HL7 message */
+const LONGEST_ANSWER = 256 * 1024;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Thrown when the other side asked for the line at the same moment, and gets it. */
@@ -51,7 +53,15 @@ export abstract class Exchange extends Receiver {
       super.received(data, socket);
       return;
     }
+    // An answer to nothing. Only a late answer to EOT still counts.
+    if (!this.speaking && !this.endedAt) return;
     this.inboxOfAnswers += text;
+    if (this.inboxOfAnswers.length > LONGEST_ANSWER) {
+      this.log('problem', `The answer of the ${this.other} is too long. AckNak closes the connection.`);
+      this.inboxOfAnswers = '';
+      socket.destroy();
+      return;
+    }
     this.waiting?.();
   }
 
@@ -209,10 +219,11 @@ export abstract class Exchange extends Receiver {
         action();
       };
       const look = () => {
-        const found = (kind === 'hl7' ? /\x0b?([^\x1c]*)\x1c\r?/ : kind === 'line' ? /[\x04-\x06\x15]/ : /[\x04\x06\x15]/).exec(this.inboxOfAnswers);
-        if (found) {
-          this.inboxOfAnswers = this.inboxOfAnswers.slice(found.index + found[0].length);
-          finish(() => resolve(kind === 'hl7' ? found[1] : found[0]));
+        const end = this.inboxOfAnswers.search(kind === 'hl7' ? /\x1c/ : kind === 'line' ? /[\x04-\x06\x15]/ : /[\x04\x06\x15]/);
+        if (end !== -1) {
+          const found = kind === 'hl7' ? this.inboxOfAnswers.slice(0, end).replace('\x0b', '') : this.inboxOfAnswers[end];
+          this.inboxOfAnswers = this.inboxOfAnswers.slice(end + 1);
+          finish(() => resolve(found));
         } else if (socket.destroyed || this.socket !== socket) {
           finish(() => reject(new Error(`The connection closed before the ${this.other} answered.`)));
         }
