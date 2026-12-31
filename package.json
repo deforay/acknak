@@ -1,14 +1,14 @@
 {
   "name": "acknak",
   "productName": "AckNak",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "ASTM and HL7 simulator. Acts as laboratory analyzers that send results, or as a host (LIS) that receives them",
   "private": true,
   "license": "AGPL-3.0-only",
   "main": "dist/main.js",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "npm run build && electron .",
+    "start": "node scripts/live.mjs",
     "test": "npm run build && node --test --test-timeout=5000 \"dist/test/*.test.js\"",
     "e2e": "npm run build && playwright test -c e2e/playwright.config.ts",
     "package": "npm run build && electron-builder --publish never"

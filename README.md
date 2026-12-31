@@ -30,6 +30,12 @@ As analyzer, connect it only to a test installation. The receiving program saves
 
 It does not support serial connections (RS232).
 
+## Read a message
+
+Select **Read a Message** at the top to see what a message means. This needs no connection. Paste an ASTM or HL7 message, or open a file. AckNak names every record, every field and every part of a field. Select a row to find it in the text.
+
+AckNak does not send or save the text on this screen.
+
 ## Ways to send
 
 | Way | What it tests |
@@ -65,6 +71,8 @@ You need Node.js 22 or newer.
 npm install
 npm start
 ```
+
+`npm start` watches the source. After a change of the page, the window loads again and the connections stay. After a change of the main program, AckNak starts again.
 
 | Command | What it does |
 |---|---|

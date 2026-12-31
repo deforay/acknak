@@ -1,16 +1,16 @@
-import type { ConnectionState, HowToAnswer, HowToSend, InstrumentSettings, LogEntry, Protocol, Role, Run, SavedMessage, SimulatorApi, Theme, TypeInfo } from '../shared';
-
-declare const simulator: SimulatorApi;
+import type { ConnectionState, HowToAnswer, HowToSend, InstrumentSettings, LogEntry, Protocol, Role, Run, SavedMessage, Theme, TypeInfo } from '../shared';
+import { byId, element, fieldRow, icon, problemLine } from './dom.js';
+import { openReader } from './reader.js';
+import { MessageScreen } from './screen.js';
 
 const MOST_ENTRIES = 500;
 const MOST_RECEIVED = 50;
 const PROTOCOLS: Record<Protocol, string> = { 'hl7': 'HL7', 'astm-checksum': 'ASTM with checksum', 'astm-nonchecksum': 'ASTM without checksum' };
 const STATES: Record<ConnectionState, string> = { stopped: 'Off', waiting: 'Waiting', connected: 'Connected' };
 
-const byId = <Kind extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as Kind;
 const text = byId<HTMLTextAreaElement>('text');
 const entries = byId<HTMLOListElement>('entries');
-const ink = byId<HTMLPreElement>('ink');
+const screen = new MessageScreen(text, byId<HTMLPreElement>('ink'), 'edit');
 
 let instruments: InstrumentSettings[] = [];
 let messages: SavedMessage[] = [];
@@ -27,17 +27,6 @@ const lastSent = new Map<string, { message: string; exact: boolean }>();
 const stateOf = (id: string) => states.get(id) ?? 'stopped';
 const typeOf = (id: string) => types.find(type => type.id === id) ?? types.at(-1)!;
 
-function element<Name extends keyof HTMLElementTagNameMap>(name: Name, className = '', content = ''): HTMLElementTagNameMap[Name] {
-  const made = document.createElement(name);
-  made.className = className;
-  made.textContent = content;
-  return made;
-}
-const icon = (name: string) => {
-  const made = element('i', `ph ph-${name}`);
-  made.ariaHidden = 'true';
-  return made;
-};
 const isHost = (instrument = selected) => instrument?.role === 'host';
 const chosen = (name: string) => document.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)?.value;
 const choose = (name: string, value: string) => { document.querySelector<HTMLInputElement>(`input[name=${name}][value=${value}]`)!.checked = true; };
@@ -152,7 +141,7 @@ function showText(value: string): void {
   text.value = value;
   text.setSelectionRange(0, 0);
   text.scrollTop = text.scrollLeft = 0;
-  showInk();
+  screen.show();
   void checkMessage();
   void explainField();
 }
@@ -172,29 +161,6 @@ function showResults(): void {
   byId('result').value = test.results[0];
 }
 
-// ---- The colored text below the text field ----
-
-const paint = (name: string, ranges: Range[]) => { CSS.highlights.set(name, new Highlight(...ranges)); };
-function rangeOf(start: number, end: number): Range {
-  const range = new Range();
-  range.setStart(ink.firstChild!, start);
-  range.setEnd(ink.firstChild!, end);
-  return range;
-}
-function showInk(): void {
-  ink.textContent = `${text.value}\n`;
-  const found = (pattern: RegExp) => [...text.value.matchAll(pattern)];
-  paint('field', []);
-  paint('codes', found(/<[A-Z]{2,3}>/g).map(({ index, 0: all }) => rangeOf(index, index + all.length)));
-  paint('record', found(/^((?:<[A-Z]{2,3}>[0-7]?)*)([A-Z][A-Z0-9]{0,2})(?=[^A-Za-z0-9])/gm)
-    .map(({ index, 1: codes, 2: record }) => rangeOf(index + codes.length, index + codes.length + record.length)));
-  moveInk();
-}
-function moveInk(): void {
-  ink.style.transform = `translate(${-text.scrollLeft}px, ${-text.scrollTop}px)`;
-}
-text.addEventListener('scroll', moveInk);
-
 // ---- The field at the cursor ----
 
 let explained = 0;
@@ -208,13 +174,13 @@ async function explainField(): Promise<void> {
   byId('field-record').hidden = !found;
   byId('all-fields').hidden = byId('fields').hidden = !found || !showsFields;
   if (!found) {
-    paint('field', []);
+    screen.mark(null);
     byId('fields').replaceChildren();
     byId('field-now').textContent = 'Put the cursor in a field to see what it is.';
     return;
   }
   const current = found.fields[found.field];
-  paint('field', current.end > current.place ? [rangeOf(current.place, current.end)] : []);
+  screen.mark(found);
   byId('field-record').textContent = found.record;
   const more = [current.meaning, found.part].filter(Boolean).join('. ');
   const value = element('span', 'value');
@@ -224,13 +190,10 @@ async function explainField(): Promise<void> {
   byId('fields').replaceChildren(...found.fields.filter((field, index) => index > 0 && (field.value || field === current || showsEmpty)).map(field => {
     const tile = element('li', field.value ? '' : 'none');
     if (field === current) tile.setAttribute('aria-current', 'true');
-    const button = element('button');
-    button.type = 'button';
+    const button = fieldRow(field, field.meaning || field.value || 'empty');
     button.title = `${field.name}: ${field.value || 'empty'}`;
-    button.append(element('span', 'id', `${field.id} `), element('span', 'name', field.name), element('code', '', field.meaning || field.value || 'empty'));
     button.addEventListener('click', () => {
-      text.focus();
-      text.setSelectionRange(field.place, field.place);
+      screen.goTo(field.place);
       void explainField();
     });
     tile.append(button);
@@ -253,6 +216,16 @@ byId('hide-fields').addEventListener('click', () => {
   void explainField();
 });
 showFieldsButton();
+
+// ---- The two views ----
+
+function showView(view: 'connections' | 'reader', message?: string): void {
+  choose('view', view);
+  document.body.classList.toggle('reading', view === 'reader');
+  if (view === 'reader') openReader(message);
+}
+document.querySelectorAll<HTMLInputElement>('input[name=view]').forEach(field => field.addEventListener('change', () => showView(field.value as 'connections' | 'reader')));
+byId('read-this').addEventListener('click', () => showView('reader', text.value));
 byId('all-fields').addEventListener('click', () => {
   showsEmpty = !showsEmpty;
   byId('all-fields').setAttribute('aria-pressed', String(showsEmpty));
@@ -270,11 +243,7 @@ async function checkMessage(notice = ''): Promise<void> {
   if (mine !== checked) return;
   byId('exact-field').hidden = !framed || isHost();
   showChecksum();
-  byId('problems').replaceChildren(...[...(notice ? [notice] : []), ...problems].map(problem => {
-    const line = element('li');
-    line.append(icon(problem === notice ? 'info' : 'warning'), element('span', '', problem));
-    return line;
-  }));
+  byId('problems').replaceChildren(...(notice ? [problemLine(notice, true)] : []), ...problems.map(problem => problemLine(problem)));
 }
 
 /** A message that is sent exactly as it is keeps its own checksums. */
@@ -673,23 +642,13 @@ byId<HTMLSelectElement>('test').addEventListener('change', showResults);
 byId('result').addEventListener('focus', event => (event.target as HTMLInputElement).select());
 let checkTimer: number | undefined;
 text.addEventListener('input', () => {
-  showInk();
+  screen.show();
   selected!.message = text.value;
   saveSoon();
   clearTimeout(checkTimer);
   checkTimer = setTimeout(() => void checkMessage(), 200);
 });
-text.addEventListener('paste', event => {
-  if (isHost()) return;
-  const pasted = event.clipboardData?.getData('text/plain') ?? '';
-  // A text field drops or hides control characters, so they are pasted by name
-  if (!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(pasted)) return;
-  event.preventDefault();
-  void simulator.readable(pasted).then(readable => {
-    text.setRangeText(readable, text.selectionStart, text.selectionEnd, 'end');
-    setMessage(text.value, true);
-  });
-});
+screen.onPasteWithCodes(() => setMessage(text.value, true));
 byId('exact').addEventListener('change', () => {
   selected!.exact = byId('exact').checked;
   saveSoon();

@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0, a new middle number can also change how something works.
 
+## 0.3.0
+
+- New screen **Read a Message**. It explains every record and field of a pasted message, without a connection.
+- A host drops a message without an end and reads the next one. It closes the connection when a message is longer than 10 MB.
+- New icon colors: slate and yellow.
+
 ## 0.2.0
 
 - AckNak can act as a host (LIS). It receives ASTM and HL7 messages, checks them and answers them.

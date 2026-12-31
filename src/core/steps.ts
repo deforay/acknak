@@ -27,7 +27,7 @@ function hl7Step(message: string): string {
 export function stepOf(bytes: Buffer): string {
   const text = bytes.toString('utf8');
   const steps: string[] = [];
-  const parts = /[\x04\x05\x06\x15]|\x02([0-7])([^\x02\x03\x17]*)[\x03\x17]|\x0b([^\x1c]*)\x1c/g;
+  const parts = /[\x04\x05\x06\x15]|\x02([0-7])([^\x02\x03\x17]*)[\x03\x17]|\x0b([^\x0b\x1c]*)\x1c/g;
   for (const [all, number, body, message] of text.matchAll(parts)) {
     steps.push(CONTROLS[all] ?? (message === undefined ? frameStep(number, body) : hl7Step(message)));
   }

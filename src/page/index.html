@@ -12,6 +12,10 @@
 <body>
   <header>
     <h1><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16"/><path class="hat" d="M11.5 12L16 5l4.5 7"/></svg> AckNak <small id="version"></small></h1>
+    <fieldset class="switch-group words views" aria-label="View">
+      <label title="Connections"><input type="radio" name="view" value="connections" aria-label="Connections" checked><span><i class="ph ph-plugs-connected" aria-hidden="true"></i> <span>Connections</span></span></label>
+      <label title="Read a Message: explains a message without a connection"><input type="radio" name="view" value="reader" aria-label="Read a Message"><span><i class="ph ph-list-magnifying-glass" aria-hidden="true"></i> <span>Read a Message</span></span></label>
+    </fieldset>
     <fieldset class="switch-group" aria-label="Colors">
       <label title="Light"><input type="radio" name="theme" value="light" aria-label="Light"><i class="ph ph-sun" aria-hidden="true"></i></label>
       <label title="Dark"><input type="radio" name="theme" value="dark" aria-label="Dark"><i class="ph ph-moon" aria-hidden="true"></i></label>
@@ -19,9 +23,9 @@
     </fieldset>
     <button id="sound" type="button" aria-label="Connection sound"></button>
     <button id="add" type="button"><i class="ph ph-plus" aria-hidden="true"></i> <span>Add Connection</span></button>
-    <button id="start-all" type="button" disabled><i class="ph ph-play" aria-hidden="true"></i> <span>Start All</span></button>
-    <button id="stop-all" type="button" disabled><i class="ph ph-stop" aria-hidden="true"></i> <span>Stop All</span></button>
-    <button id="send-all" type="button" disabled title="Each connected analyzer sends the message that is open for it"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> <span>Send All</span></button>
+    <button id="start-all" type="button" disabled title="Start All"><i class="ph ph-play" aria-hidden="true"></i> <span>Start All</span></button>
+    <button id="stop-all" type="button" disabled title="Stop All"><i class="ph ph-stop" aria-hidden="true"></i> <span>Stop All</span></button>
+    <button id="send-all" type="button" disabled title="Send All: each connected analyzer sends the message that is open for it"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> <span>Send All</span></button>
   </header>
   <nav id="devices" aria-label="Connections"></nav>
 
@@ -56,11 +60,12 @@
           <b id="field-record"></b>
           <div id="field-now" aria-live="polite"></div>
           <button id="all-fields" type="button" class="quiet" aria-pressed="false">Show Empty Fields</button>
+          <button id="read-this" type="button" class="quiet" aria-label="Explain the whole message" title="Explain the whole message"><i class="ph ph-list-magnifying-glass" aria-hidden="true"></i></button>
           <button id="hide-fields" type="button" class="quiet" aria-controls="fields"></button>
         </div>
         <ul id="fields" aria-label="Fields of this record"></ul>
       </div>
-      <ul id="problems" aria-live="polite"></ul>
+      <ul id="problems" class="problems" aria-live="polite"></ul>
       <label class="check" id="exact-field"><input id="exact" type="checkbox"> Send exactly as it is
         <small>Without this, AckNak makes new frames and checksums.</small></label>
       <div class="controls">
@@ -109,6 +114,35 @@
           <button id="clear" type="button" class="quiet" title="Clears the conversation"><i class="ph ph-broom" aria-hidden="true"></i> <span>Clear</span></button>
         </div>
       </div>
+    </section>
+  </main>
+
+  <main id="reader">
+    <section>
+      <div class="heading">
+        <h2>Message</h2>
+        <button id="read-open" type="button"><i class="ph ph-folder-open" aria-hidden="true"></i> <span>Open File</span></button>
+        <button id="read-clear" type="button"><i class="ph ph-broom" aria-hidden="true"></i> <span>Clear</span></button>
+      </div>
+      <div class="screen">
+        <div class="ink" aria-hidden="true"><pre id="read-ink"></pre></div>
+        <textarea id="read-text" spellcheck="false" wrap="off" aria-label="Message to read" placeholder="Paste an ASTM or HL7 message here."></textarea>
+      </div>
+      <ul id="read-problems" class="problems" aria-live="polite"></ul>
+      <p class="soft">AckNak does not send or save the text on this screen.</p>
+    </section>
+    <section>
+      <div class="heading">
+        <h2>What It Means</h2>
+        <button id="read-empty" type="button" class="quiet" aria-pressed="false" hidden>Show Empty Fields</button>
+      </div>
+      <div id="read-nothing">
+        <i class="ph ph-list-magnifying-glass" aria-hidden="true"></i>
+        <h3>Paste a Message</h3>
+        <p>AckNak explains every record and every field of it.</p>
+        <button id="read-example" type="button"><i class="ph ph-magic-wand" aria-hidden="true"></i> <span>Try an Example</span></button>
+      </div>
+      <ol id="read-records" aria-label="Records of the message" hidden></ol>
     </section>
   </main>
 

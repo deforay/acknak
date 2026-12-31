@@ -1,4 +1,4 @@
-import type { Explanation, FieldInfo } from '../shared';
+import type { Explanation, FieldInfo, FieldPart } from '../shared';
 
 /**
  * The names of records and fields. HL7 as in version 2.5.1, where the segment
@@ -93,6 +93,69 @@ function meaningOf(field: string, value: string): string {
   return `${time[1]}-${time[2]}-${time[3]}${time[4] ? ` ${time[4]}:${time[5]}${time[6] ? `:${time[6]}` : ''}` : ''}`;
 }
 
+type Kept = ReturnType<typeof withPlaces>;
+const lineOf = (kept: Kept) => kept.map(({ character }) => character).join('');
+const isHeader = (line: string) => /^(MSH|H)\W/.test(line);
+const startOf = (kept: Kept) => {
+  let first = 0;
+  // Spaces before a record do not count, as when it is sent
+  while (kept[first]?.character === ' ') first++;
+  return kept.slice(first);
+};
+
+/** Explains one record. `header` names the separators, and `end` is the place where the record ends. */
+function explainRecord(kept: Kept, header: string, end: number): Explanation | null {
+  const line = lineOf(kept);
+  const type = /^(?:[A-Z][A-Z0-9]{2}|[A-Z])(?=\W|$)/.exec(line)?.[0];
+  if (!type) return null;
+  const isHl7 = type.length === 3;
+  const info = (isHl7 ? HL7 : ASTM)[type];
+  // MSH-1 is the separator itself
+  const shift = type === 'MSH' ? 1 : 0;
+  const [component, repeat] = isHl7 ? [header[4] ?? '^', header[5] ?? '~'] : [header[3] ?? '^', header[2] ?? '\\'];
+  let start = 0;
+  const fields = line.split(line[type.length] ?? '|').map((value, index): FieldInfo => {
+    const number = isHl7 ? index + shift : index + 1;
+    const isName = isHl7 && index === 0;
+    const id = isName ? type : isHl7 ? `${type}-${number}` : `${type}.${number}`;
+    // An empty field at the end of the line has no character of its own
+    const place = kept[start]?.place ?? end;
+    const last = value ? kept[start + value.length - 1].place + 1 : place;
+    const parts: FieldPart[] = [];
+    const isDelimiters = (type === 'MSH' || type === 'H') && index === 1;
+    if (!isDelimiters && index > 0 && (value.includes(component) || value.includes(repeat))) {
+      let at = start;
+      value.split(repeat).forEach((repetition, turn) => repetition.split(component).forEach((part, order) => {
+        const name = COMPONENTS[id]?.[order];
+        const label = `Part ${order + 1}${name ? ` (${name})` : ''}${turn ? ` of repetition ${turn + 1}` : ''}`;
+        parts.push({ label, value: part, meaning: MEANINGS[id]?.[part] ?? '', place: kept[at]?.place ?? end });
+        at += part.length + 1;
+      }));
+    }
+    start += value.length + 1;
+    return { id, name: isName ? 'Segment name' : info?.fields[number - 1] ?? 'Not a standard field', value, meaning: meaningOf(id, value), place, end: last, parts };
+  });
+  return { record: type, recordName: info?.name ?? 'Not a known record', field: 0, part: '', fields, end };
+}
+
+/** Explains every record of a text. Lines that are no record are left out. */
+export function explainAll(text: string): Explanation[] {
+  const kept = withPlaces(text);
+  const records: Explanation[] = [];
+  let header = '';
+  for (let first = 0; first <= kept.length;) {
+    let end = first;
+    while (end < kept.length && kept[end].character !== '\n') end++;
+    const line = startOf(kept.slice(first, end));
+    // Each message names its own separators in the header
+    if (isHeader(line.slice(0, 4).map(({ character }) => character).join(''))) header = lineOf(line.slice(0, 8));
+    const record = explainRecord(line, header, kept[end]?.place ?? text.length);
+    if (record) records.push(record);
+    first = end + 1;
+  }
+  return records;
+}
+
 /** Names the record and the field at a place in the text. */
 export function explain(text: string, place: number): Explanation | null {
   const kept = withPlaces(text);
@@ -102,51 +165,19 @@ export function explain(text: string, place: number): Explanation | null {
   while (first > 0 && kept[first - 1].character !== '\n') first--;
   let end = at;
   while (end < kept.length && kept[end].character !== '\n') end++;
-  // Spaces before a record do not count, as when it is sent
-  while (first < end && kept[first].character === ' ') first++;
-  const line = kept.slice(first, end).map(({ character }) => character).join('');
-  const type = /^(?:[A-Z][A-Z0-9]{2}|[A-Z])(?=\W|$)/.exec(line)?.[0];
-  if (!type) return null;
-
-  const isHl7 = type.length === 3;
-  const info = (isHl7 ? HL7 : ASTM)[type];
-  const separator = line[type.length] ?? '|';
-  const message = kept.map(({ character }) => character).join('');
-  // Each message names its own separators in the header
-  const header = message.slice(0, kept.indexOf(kept[first]) + line.length).split('\n').findLast(other => isHl7 ? other.startsWith('MSH') : /^H\W/.test(other));
-  const [component, repeat] = isHl7 ? [header?.[4] ?? '^', header?.[5] ?? '~'] : [header?.[3] ?? '^', header?.[2] ?? '\\'];
-
-  const values = line.split(separator);
-  // MSH-1 is the separator itself
-  const shift = type === 'MSH' ? 1 : 0;
-  const nameOf = (index: number) => {
-    const number = isHl7 ? index + shift : index + 1;
-    return { id: isHl7 ? `${type}-${number}` : `${type}.${number}`, name: info?.fields[number - 1] ?? 'Not a standard field' };
-  };
-  let start = first;
-  const fields: FieldInfo[] = [];
-  let current = 0;
-  values.forEach((value, index) => {
-    if (at >= start) current = index;
-    // An empty field at the end of the line has no character of its own
-    const where = kept[start]?.place ?? text.length;
-    const { id, name } = nameOf(index);
-    fields.push({ id: isHl7 && index === 0 ? type : id, name: isHl7 && index === 0 ? 'Segment name' : name, value, meaning: meaningOf(id, value), place: where, end: value ? kept[start + value.length - 1].place + 1 : where });
-    start += value.length + 1;
-  });
-
-  const field = fields[current];
-  let part = '';
-  const isDelimiters = (type === 'MSH' || type === 'H') && current === 1;
-  if (!isDelimiters && current > 0 && (field.value.includes(component) || field.value.includes(repeat))) {
-    const fieldStart = first + values.slice(0, current).join(separator).length + 1;
-    const before = field.value.slice(0, Math.max(0, at - fieldStart));
-    const repetition = before.split(repeat);
-    const number = repetition.at(-1)!.split(component).length;
-    const value = field.value.split(repeat)[repetition.length - 1].split(component)[number - 1];
-    const name = COMPONENTS[field.id]?.[number - 1];
-    part = `Part ${number}${name ? ` (${name})` : ''}${repetition.length > 1 ? ` of repetition ${repetition.length}` : ''}: ${value || 'empty'}`;
-    if (!field.meaning) field.meaning = MEANINGS[field.id]?.[value] ?? '';
+  const line = startOf(kept.slice(first, end));
+  const type = lineOf(line.slice(0, 3));
+  const isHl7 = /^[A-Z][A-Z0-9]{2}/.test(type);
+  const header = lineOf(kept.slice(0, end)).split('\n').findLast(other => isHl7 ? other.trimStart().startsWith('MSH') : /^ *H\W/.test(other))?.trimStart() ?? '';
+  const found = explainRecord(line, header, kept[end]?.place ?? text.length);
+  if (!found) return null;
+  const cursor = kept[at]?.place ?? text.length;
+  found.field = Math.max(0, found.fields.findLastIndex(field => field.place <= cursor));
+  const field = found.fields[found.field];
+  const part = field.parts.findLast(other => other.place <= cursor);
+  if (part) {
+    found.part = `${part.label}: ${part.value || 'empty'}`;
+    field.meaning ||= part.meaning;
   }
-  return { record: type, recordName: info?.name ?? 'Not a known record', field: current, part, fields };
+  return found;
 }

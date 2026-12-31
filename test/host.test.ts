@@ -118,6 +118,31 @@ describe('AckNak as host', () => {
     }
   });
 
+  it('drops a message without an end, and reads the next one', async () => {
+    const { analyzer, received, log } = await pair('hl7');
+    const [part] = partsOf('hl7');
+    const twice = Buffer.concat([part.bytes.subarray(0, 40), part.bytes]);
+    assert.equal((await analyzer.send([{ ...part, bytes: twice }])).ok, true);
+    await pause(15);
+    assert.deepEqual(received, [HL7]);
+    assert.ok(log.some(({ text }) => /has no end/.test(text)));
+  });
+
+  it('stays fast and small when a sender sends far too much', async () => {
+    const start = Date.now();
+    stepOf(Buffer.alloc(2_000_000, 0x0b));
+    const hl7 = await pair('hl7');
+    await hl7.analyzer.send([{ bytes: Buffer.alloc(11 * 1024 * 1024, 0x0b), answer: 'hl7' }]);
+    while (!hl7.log.some(({ text }) => /longer than 10 MB/.test(text))) await pause(10);
+    // One message in many correct frames
+    const astm = await pair('astm-nonchecksum');
+    const frame = (number: number) => ({ bytes: Buffer.from(`\x02${number % 8}${'x'.repeat(1024 * 1024)}\x17\r\n`), answer: 'astm' as const });
+    await astm.analyzer.send([{ bytes: Buffer.from([5]), answer: 'astm' }, ...Array.from({ length: 11 }, (_, index) => frame(index + 1))]);
+    while (!astm.log.some(({ text }) => /longer than 10 MB/.test(text))) await pause(10);
+    assert.deepEqual([hl7.received, astm.received], [[], []]);
+    assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
+  });
+
   it('counts a frame one time when it comes again', async () => {
     const { analyzer, received } = await pair('astm-checksum');
     const parts = partsOf('astm-checksum');

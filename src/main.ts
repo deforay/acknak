@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { checkPlace, freePort, ownAddresses, portProblem } from './core/address';
 import { SimulatedHost } from './core/host';
 import { SimulatedInstrument } from './core/instrument';
-import { explain } from './core/fields';
+import { explain, explainAll } from './core/fields';
 import { problemsIn, withoutPersonalData } from './core/message';
 import { INSTRUMENT_TYPES, sampleMessage } from './core/samples';
 import { astmParts, exactParts, hl7Parts, isFramed, visible, withoutFrames } from './core/wire';
@@ -121,6 +121,7 @@ function answerPage(): void {
   answer('sample', (type: string, protocol: Protocol, request) => sampleMessage(type, protocol, { ...request, time: new Date(request.time) }));
   answer('check', (text: string, protocol: Protocol) => ({ problems: problemsIn(text, protocol), framed: isFramed(text) }));
   answer('explain', (text: string, place: number) => explain(text, place));
+  answer('explain-all', (text: string) => explainAll(text));
   // Control characters do not show in a text field, so they get their names
   answer('readable', (text: string) => visible(Buffer.from(text)));
   answer('without-personal-data', (text: string) => withoutPersonalData(text));
@@ -154,6 +155,9 @@ function openWindow(): void {
   window.once('ready-to-show', () => process.env.ACKNAK_IN_BACKGROUND ? window?.showInactive() : window?.show());
   void window.loadFile(PAGE);
 }
+
+// scripts/live.mjs asks for this after a change of the page. An installed program has no such sender.
+if (!app.isPackaged) process.on('message', message => { if (message === 'reload') window?.webContents.reload(); });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

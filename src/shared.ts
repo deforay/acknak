@@ -26,9 +26,11 @@ export interface InstrumentSettings extends Address {
   exact: boolean;
 }
 
-export interface FieldInfo { id: string; name: string; value: string; meaning: string; place: number; end: number }
+/** One part of a value, such as the code in `HIV^HIV load`. */
+export interface FieldPart { label: string; value: string; meaning: string; place: number }
+export interface FieldInfo { id: string; name: string; value: string; meaning: string; place: number; end: number; parts: FieldPart[] }
 /** What the record and the field at the cursor are. */
-export interface Explanation { record: string; recordName: string; field: number; part: string; fields: FieldInfo[] }
+export interface Explanation { record: string; recordName: string; field: number; part: string; fields: FieldInfo[]; end: number }
 
 export interface SavedMessage { name: string; text: string; exact: boolean }
 
@@ -71,6 +73,7 @@ export interface SimulatorApi {
   sample(type: string, protocol: Protocol, request: { sampleId: string; count: number; test: string; result: string; time: number }): Promise<string>;
   check(text: string, protocol: Protocol): Promise<{ problems: string[]; framed: boolean }>;
   explain(text: string, place: number): Promise<Explanation | null>;
+  explainAll(text: string): Promise<Explanation[]>;
   readable(text: string): Promise<string>;
   withoutPersonalData(text: string): Promise<string>;
   openFile(): Promise<{ text: string } | { problem: string } | null>;

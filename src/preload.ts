@@ -16,6 +16,7 @@ const api: SimulatorApi = {
   sample: ask('sample'),
   check: ask('check'),
   explain: ask('explain'),
+  explainAll: ask('explain-all'),
   readable: ask('readable'),
   withoutPersonalData: ask('without-personal-data'),
   openFile: ask('open-file'),

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as net from 'node:net';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -140,7 +140,9 @@ test('names the record and the field at the cursor', async () => {
   await expect(page.locator('#field-now')).toContainText('OBX-3 Test (observation ID)');
   await expect(page.locator('#field-now')).toContainText('Part 1 (Code): HIV');
   // Without the rows, the message gets their space, and the bar still names the field
-  const height = () => page.locator('.screen').evaluate(screen => screen.clientHeight);
+  const height = () => page.locator('#bench .screen').evaluate(screen => screen.clientHeight);
+  // The warnings below the message come a moment later, and they take space too
+  await expect(page.locator('#problems li').first()).toBeVisible();
   const before = await height();
   await page.getByRole('button', { name: /^Hide the fields/ }).click();
   await expect(page.locator('#fields')).toBeHidden();
@@ -338,4 +340,39 @@ test('refuses a used port and a wrong address, and accepts them after a change',
   await page.locator('#set-save').click();
   await expect(page.locator('#settings')).toBeHidden();
   await expect(device('Second')).toContainText('Waiting');
+});
+
+test('explains a whole message on its own screen, without a connection', async () => {
+  await page.getByRole('radio', { name: 'Read a Message' }).check();
+  await expect(page.getByRole('button', { name: 'Add Connection' })).toHaveCount(0);
+  const reader = () => page.getByRole('textbox', { name: 'Message to read' });
+  const input = reader();
+  await input.fill('H|\\^&|||x\nO|1|S-77||^^^HIV\nR|1|^^^HIV^LOT9|1250|cp/mL||||F\nL|1|N');
+  const records = page.locator('#read-records > li');
+  await expect(records).toHaveCount(4);
+  await expect(records.nth(2)).toContainText('Test result');
+  await expect(records.nth(2)).toContainText('LOT9');
+  await expect(records.nth(2).getByRole('button', { name: /R\.9/ })).toContainText('final');
+
+  // A row leads to the text, and the cursor in the text leads to the row
+  await page.getByRole('button', { name: /R\.4/ }).click();
+  expect(await input.evaluate((area: HTMLTextAreaElement) => area.value.slice(area.selectionStart, area.selectionStart + 4))).toBe('1250');
+  await input.evaluate((area: HTMLTextAreaElement) => { const place = area.value.indexOf('S-77') + 2; area.setSelectionRange(place, place); });
+  await expect(page.locator('#read-records [aria-current]')).toContainText('O.3');
+  await page.getByRole('button', { name: 'Show Empty Fields' }).click();
+  await expect(page.getByRole('button', { name: /R\.6/ })).toContainText('empty');
+
+  await input.fill('no message');
+  await expect(page.getByRole('heading', { name: 'Paste a Message' })).toBeVisible();
+  // The text is not saved
+  await app.close();
+  expect(existsSync(path.join(profile, 'acknak.json')) ? readFileSync(path.join(profile, 'acknak.json'), 'utf8') : '').not.toContain('S-77');
+  await open();
+  await add('Test', 'other', 5001);
+  await expect(message()).toHaveValue(/SIM-0001/);
+  await page.getByRole('button', { name: 'Explain the whole message' }).click();
+  await expect(reader()).toHaveValue(/SIM-0001/);
+  await expect(page.locator('#read-records > li').first()).toContainText('Message header');
+  await page.getByRole('radio', { name: 'Connections' }).check();
+  await expect(message()).toHaveValue(/SIM-0001/);
 });

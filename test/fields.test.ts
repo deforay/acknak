@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { explain } from '../src/core/fields';
+import { explain, explainAll } from '../src/core/fields';
 import { INSTRUMENT_TYPES, sampleMessage } from '../src/core/samples';
 import { astmParts, visible } from '../src/core/wire';
 
@@ -68,6 +68,20 @@ describe('the field at the cursor', () => {
         place += line.length + 1;
       }
     }
+  });
+
+  it('explains every record, with the same result as at the cursor', () => {
+    for (const text of [HL7, ASTM, `${HL7}\n\n  ${ASTM}`, visible(Buffer.concat(astmParts(ASTM, { withChecksum: true, frameSize: 30 }).map(({ bytes }) => bytes)))]) {
+      const records = explainAll(text);
+      assert.deepEqual(records.map(({ record }) => record).join(' ').replace('MSH SPM OBX H', 'H').replace('MSH SPM OBX', 'all'), text.startsWith('MSH') && !text.includes('H|\\') ? 'all' : 'H P O R L');
+      for (const { fields } of records) for (const [index, { place, value }] of fields.entries()) {
+        const found = explain(text, place)!;
+        assert.deepEqual([found.field, found.fields[index].value], [index, value]);
+      }
+    }
+    const [, , obx] = explainAll(HL7);
+    assert.deepEqual(obx.fields[3].parts.map(({ label, value }) => [label, value]), [['Part 1 (Code)', 'HIV'], ['Part 2 (Text)', 'HIV load']]);
+    assert.deepEqual(explainAll('no message here'), []);
   });
 
   it('says nothing about a text that is no record', () => {

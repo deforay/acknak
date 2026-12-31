@@ -6,7 +6,7 @@ import { checksum, linesOf, visible } from './wire';
 
 interface Times { reconnectMs: number; lateMs: number }
 const TIMES: Times = { reconnectMs: 2_000, lateMs: 5_000 };
-const LARGEST_INBOX = 10 * 1024 * 1024;
+const LARGEST_MESSAGE = 10 * 1024 * 1024;
 const [EOT, ENQ, ACK, NAK] = ['\x04', '\x05', '\x06', '\x15'];
 
 /** AckNak as host: receives messages as a LIS does, checks them, and answers them. */
@@ -46,20 +46,34 @@ export class SimulatedHost extends Connection {
 
   protected received(data: Buffer, socket: net.Socket): void {
     this.inbox += data.toString('latin1');
-    if (this.protocol === 'hl7') this.readHl7(socket); else this.readAstm(socket);
-    if (this.inbox.length > LARGEST_INBOX) {
-      this.inbox = '';
-      this.log('problem', 'More than 10 MB came without an end. The text is dropped.');
+    // Before the text is read, because reading a very long text takes time
+    if (this.inbox.length > LARGEST_MESSAGE) {
+      this.tooLong(socket);
+      return;
     }
+    if (this.protocol === 'hl7') this.readHl7(socket); else this.readAstm(socket);
+  }
+
+  private tooLong(socket: net.Socket): void {
+    this.log('problem', 'The message is longer than 10 MB. The host closes the connection.');
+    this.inbox = this.message = '';
+    socket.destroy();
   }
 
   // ---- HL7 ----
 
   private readHl7(socket: net.Socket): void {
     if (this.inbox.includes(ENQ)) this.tell('This looks like ASTM, but this host uses HL7.');
-    for (let found; (found = /\x0b([^\x1c]*)\x1c\r?/.exec(this.inbox));) {
-      this.inbox = this.inbox.slice(found.index + found[0].length);
-      const text = readable(found[1]);
+    for (let end; (end = this.inbox.indexOf('\x1c')) !== -1;) {
+      const block = this.inbox.slice(0, end);
+      this.inbox = this.inbox.slice(end + (this.inbox[end + 1] === '\r' ? 2 : 1));
+      const start = block.lastIndexOf('\x0b');
+      if (start === -1) {
+        this.tell('This text came without the start character VT, so the host does not read it.');
+        continue;
+      }
+      if (block.indexOf('\x0b') !== start) this.log('problem', 'A message has no end. It is dropped, and the next one is read.');
+      const text = readable(block.slice(start + 1));
       const header = linesOf(text)[0] ?? '';
       const separator = header.startsWith('MSH') ? header[3] : '';
       const refuse = !separator || this.refusesNow();
@@ -132,6 +146,10 @@ export class SimulatedHost extends Connection {
     }
     // A frame that comes again, because its answer was lost, counts one time
     if (frame !== this.lastFrame) this.message += frame.slice(2, -1);
+    if (this.message.length > LARGEST_MESSAGE) {
+      this.tooLong(socket);
+      return;
+    }
     this.lastFrame = frame;
     this.reply(socket, Buffer.from(ACK, 'latin1'));
   }
