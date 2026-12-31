@@ -1,16 +1,16 @@
-import type { ConnectionState, HowToSend, InstrumentSettings, LogEntry, Protocol, Run, SavedMessage, SimulatorApi, TypeInfo } from '../shared';
+import type { ConnectionState, HowToAnswer, HowToSend, InstrumentSettings, LogEntry, Protocol, Role, Run, SavedMessage, SimulatorApi, Theme, TypeInfo } from '../shared';
 
 declare const simulator: SimulatorApi;
 
 const MOST_ENTRIES = 500;
+const MOST_RECEIVED = 50;
 const PROTOCOLS: Record<Protocol, string> = { 'hl7': 'HL7', 'astm-checksum': 'ASTM with checksum', 'astm-nonchecksum': 'ASTM without checksum' };
-const STATES: Record<ConnectionState, string> = { stopped: 'Stopped', waiting: 'Waiting for a connection', connected: 'Connected' };
-const ICONS = { sent: 'arrow-right', received: 'arrow-left', info: 'info', ok: 'check-circle', problem: 'warning-circle' };
+const STATES: Record<ConnectionState, string> = { stopped: 'Off', waiting: 'Waiting', connected: 'Connected' };
 
 const byId = <Kind extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as Kind;
 const text = byId<HTMLTextAreaElement>('text');
 const entries = byId<HTMLOListElement>('entries');
-const wire = byId<HTMLDivElement>('wire');
+const ink = byId<HTMLPreElement>('ink');
 
 let instruments: InstrumentSettings[] = [];
 let messages: SavedMessage[] = [];
@@ -19,7 +19,9 @@ let selected: InstrumentSettings | undefined;
 const states = new Map<string, ConnectionState>();
 const sending = new Set<string>();
 const logs = new Map<string, LogEntry[]>();
-/** The message that each instrument sent last. */
+/** What each host received, the newest first. */
+const inboxes = new Map<string, { at: number; text: string }[]>();
+/** The message that each analyzer sent last. */
 const lastSent = new Map<string, { message: string; exact: boolean }>();
 
 const stateOf = (id: string) => states.get(id) ?? 'stopped';
@@ -36,6 +38,9 @@ const icon = (name: string) => {
   made.ariaHidden = 'true';
   return made;
 };
+const isHost = (instrument = selected) => instrument?.role === 'host';
+const chosen = (name: string) => document.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)?.value;
+const choose = (name: string, value: string) => { document.querySelector<HTMLInputElement>(`input[name=${name}][value=${value}]`)!.checked = true; };
 const options = (values: [string, string][]) => values.map(([value, label]) => new Option(label, value));
 
 // ---- Saving ----
@@ -53,21 +58,32 @@ function saveSoon(): void {
 }
 window.addEventListener('beforeunload', () => { if (saveTimer) void saveInstruments(); });
 
-// ---- The list ----
+// ---- The devices ----
 
-const cards = new Map<string, HTMLButtonElement>();
-function showList(): void {
-  cards.clear();
-  byId('instruments').replaceChildren(...instruments.map(instrument => {
-    const card = element('button', 'card');
-    card.type = 'button';
-    card.append(element('span', 'dot'), element('strong', '', instrument.name), element('small', '', `${PROTOCOLS[instrument.protocol].split(' ')[0]}, port ${instrument.port}`));
-    const busy = icon('paper-plane-tilt');
-    busy.classList.add('busy');
-    card.append(busy);
-    card.addEventListener('click', () => select(instrument));
-    cards.set(instrument.id, card);
-    return card;
+const devices = new Map<string, HTMLElement>();
+function showDevices(): void {
+  devices.clear();
+  byId('devices').replaceChildren(...instruments.map(instrument => {
+    const device = element('article', 'device');
+    const pick = element('button', 'pick');
+    pick.type = 'button';
+    pick.append(icon(isHost(instrument) ? 'hard-drives' : 'microscope'), element('strong', '', instrument.name), element('span', 'role', isHost(instrument) ? 'Host' : 'Analyzer'));
+    pick.addEventListener('click', () => select(instrument));
+    const power = element('button', 'power');
+    power.type = 'button';
+    power.setAttribute('role', 'switch');
+    power.ariaLabel = `${instrument.name} on`;
+    power.addEventListener('click', () => void (stateOf(instrument.id) === 'stopped' ? simulator.start(instrument.id) : simulator.stop(instrument.id)));
+    const display = element('div', 'display');
+    const client = instrument.mode === 'client';
+    const mode = element('span', 'mode');
+    mode.append(icon(client ? 'plug' : 'broadcast'), client ? 'TCP client' : 'TCP server');
+    const address = element('span', 'address', `${instrument.host.includes(':') ? `[${instrument.host}]` : instrument.host}:${instrument.port}`);
+    address.title = `${client ? 'Connects to' : 'Waits on'} ${instrument.host}, port ${instrument.port}`;
+    display.append(element('span', 'led'), element('span', 'state'), address, mode, element('span', 'protocol', PROTOCOLS[instrument.protocol].split(' ')[0]), element('div', 'travel out'), element('div', 'travel in'));
+    device.append(pick, power, display);
+    devices.set(instrument.id, device);
+    return device;
   }));
   instruments.forEach(({ id }) => showState(id));
   if (instruments.length === 0) for (const id of ['start-all', 'stop-all', 'send-all']) byId<HTMLButtonElement>(id).disabled = true;
@@ -75,61 +91,79 @@ function showList(): void {
 
 function showState(id: string): void {
   const state = stateOf(id);
-  const card = cards.get(id);
-  if (card) {
-    card.className = `card ${state}${sending.has(id) ? ' sending' : ''}`;
-    card.title = STATES[state];
-    card.setAttribute('aria-current', String(id === selected?.id));
+  const device = devices.get(id);
+  const failed = state === 'stopped' && logs.get(id)?.at(-1)?.kind === 'problem';
+  if (device) {
+    device.className = `device ${state}${isHost(instruments.find(instrument => instrument.id === id)) ? ' host' : ''}`;
+    device.setAttribute('aria-current', String(id === selected?.id));
+    device.querySelector('.power')!.setAttribute('aria-checked', String(state !== 'stopped'));
+    device.querySelector('.state')!.textContent = sending.has(id) ? 'Sending' : failed ? 'Cannot start' : STATES[state];
+    device.classList.toggle('failed', failed);
   }
   byId<HTMLButtonElement>('start-all').disabled = instruments.every(instrument => stateOf(instrument.id) !== 'stopped');
   byId<HTMLButtonElement>('stop-all').disabled = instruments.every(instrument => stateOf(instrument.id) === 'stopped');
-  byId<HTMLButtonElement>('send-all').disabled = !instruments.some(instrument => stateOf(instrument.id) === 'connected');
+  byId<HTMLButtonElement>('send-all').disabled = !instruments.some(instrument => !isHost(instrument) && stateOf(instrument.id) === 'connected');
   if (id !== selected?.id) return;
-
-  wire.className = `wire ${state}`;
-  byId('state').textContent = STATES[state];
-  const toggle = byId('toggle');
-  toggle.replaceChildren(icon(state === 'stopped' ? 'play' : 'stop'), state === 'stopped' ? 'Start' : 'Stop');
-  toggle.classList.toggle('primary', state === 'stopped');
   const busy = sending.has(id);
-  byId('instrument').classList.toggle('sending', busy);
+  byId('bench').classList.toggle('sending', busy);
   const send = byId<HTMLButtonElement>('send');
   send.disabled = busy || state !== 'connected';
-  send.title = state === 'connected' ? '' : 'Start the instrument first, and wait until it is connected';
+  send.title = state === 'connected' ? '' : 'Switch the analyzer on first, and wait until it is connected';
   send.lastElementChild!.textContent = busy ? 'Sending' : 'Send';
 }
 
-// ---- One instrument ----
+// ---- One connection ----
 
 function select(instrument: InstrumentSettings | undefined): void {
   const before = selected?.id;
   selected = instrument;
   byId('empty').hidden = instruments.length > 0;
-  byId('instrument').hidden = !instrument;
+  byId('bench').hidden = !instrument;
   if (before) showState(before);
   if (!instrument) return;
 
-  byId('name').textContent = instrument.name;
-  byId('address').textContent = [
-    typeOf(instrument.type).name, PROTOCOLS[instrument.protocol],
-    instrument.mode === 'client' ? `connects to ${instrument.host}:${instrument.port}` : `waits on port ${instrument.port}`
-  ].join(' · ');
-  const { tests } = typeOf(instrument.type);
-  byId<HTMLSelectElement>('test').replaceChildren(...tests.map(({ name }) => new Option(name)));
-  byId('test-field').hidden = tests.length < 2;
-  showResults();
-  // Only for ASTM. A message that is sent exactly as it is keeps its own checksums.
+  const host = isHost();
+  byId('message-title').textContent = host ? 'Received' : 'Message';
+  for (const id of ['create', 'open', 'clean', 'how-field', 'send']) byId(id).hidden = host;
+  for (const id of ['received', 'answer-field']) byId(id).hidden = !host;
+  text.readOnly = host;
+  text.placeholder = host ? 'Waiting for a message from an analyzer.' : 'Select Create to make a message, or type or paste your own message here.';
   byId('checksum-field').hidden = instrument.protocol === 'hl7';
-  byId<HTMLSelectElement>('checksum').value = instrument.protocol;
-  byId<HTMLSelectElement>('how').querySelector<HTMLOptionElement>('[value=checksum]')!.disabled = instrument.protocol !== 'astm-checksum';
-  if (byId<HTMLSelectElement>('how').selectedOptions[0]?.disabled) byId<HTMLSelectElement>('how').value = 'normal';
-  text.value = instrument.message;
-  byId('exact').checked = instrument.exact;
-  text.setSelectionRange(0, 0);
-  void checkMessage();
-  void explainField();
+  if (instrument.protocol !== 'hl7') choose('checksum', instrument.protocol);
+  if (host) {
+    byId<HTMLSelectElement>('answer').value = instrument.answer;
+    showReceived();
+  } else {
+    const { tests } = typeOf(instrument.type);
+    byId<HTMLSelectElement>('test').replaceChildren(...tests.map(({ name }) => new Option(name)));
+    byId('test-field').hidden = tests.length < 2;
+    showResults();
+    byId<HTMLSelectElement>('how').querySelector<HTMLOptionElement>('[value=checksum]')!.disabled = instrument.protocol !== 'astm-checksum';
+    if (byId<HTMLSelectElement>('how').selectedOptions[0]?.disabled) byId<HTMLSelectElement>('how').value = 'normal';
+    byId('exact').checked = instrument.exact;
+    showText(instrument.message);
+  }
   showLog();
   showState(instrument.id);
+}
+
+/** Puts a text on the screen, with the cursor at its start. */
+function showText(value: string): void {
+  text.value = value;
+  text.setSelectionRange(0, 0);
+  text.scrollTop = text.scrollLeft = 0;
+  showInk();
+  void checkMessage();
+  void explainField();
+}
+
+function showReceived(position = 0): void {
+  const inbox = inboxes.get(selected!.id) ?? [];
+  const list = byId<HTMLSelectElement>('received');
+  list.hidden = inbox.length === 0;
+  list.replaceChildren(...inbox.map(({ at }, index) => new Option(`${timeOf(at).slice(0, 8)}${index === 0 ? ', the newest' : ''}`, String(index))));
+  list.value = String(position);
+  showText(inbox[position]?.text ?? '');
 }
 
 function showResults(): void {
@@ -138,49 +172,91 @@ function showResults(): void {
   byId('result').value = test.results[0];
 }
 
+// ---- The colored text below the text field ----
+
+const paint = (name: string, ranges: Range[]) => { CSS.highlights.set(name, new Highlight(...ranges)); };
+function rangeOf(start: number, end: number): Range {
+  const range = new Range();
+  range.setStart(ink.firstChild!, start);
+  range.setEnd(ink.firstChild!, end);
+  return range;
+}
+function showInk(): void {
+  ink.textContent = `${text.value}\n`;
+  const found = (pattern: RegExp) => [...text.value.matchAll(pattern)];
+  paint('field', []);
+  paint('codes', found(/<[A-Z]{2,3}>/g).map(({ index, 0: all }) => rangeOf(index, index + all.length)));
+  paint('record', found(/^((?:<[A-Z]{2,3}>[0-7]?)*)([A-Z][A-Z0-9]{0,2})(?=[^A-Za-z0-9])/gm)
+    .map(({ index, 1: codes, 2: record }) => rangeOf(index + codes.length, index + codes.length + record.length)));
+  moveInk();
+}
+function moveInk(): void {
+  ink.style.transform = `translate(${-text.scrollLeft}px, ${-text.scrollTop}px)`;
+}
+text.addEventListener('scroll', moveInk);
+
 // ---- The field at the cursor ----
 
 let explained = 0;
+let showsEmpty = false;
+let showsFields = localStorage.getItem('fields') !== 'hidden';
 async function explainField(): Promise<void> {
   const mine = ++explained;
   const found = text.value ? await simulator.explain(text.value, text.selectionStart) : null;
   if (mine !== explained) return;
-  const line = byId('field-text');
-  byId('field-more').hidden = !found;
-  byId('field-list').hidden = !found || byId('field-more').getAttribute('aria-expanded') !== 'true';
+  byId('field-panel').hidden = !text.value;
+  byId('field-record').hidden = !found;
+  byId('all-fields').hidden = byId('fields').hidden = !found || !showsFields;
   if (!found) {
-    line.replaceChildren(icon('cursor-text'), ' Put the cursor in a field to see what it is.');
+    paint('field', []);
+    byId('fields').replaceChildren();
+    byId('field-now').textContent = 'Put the cursor in a field to see what it is.';
     return;
   }
-  const field = found.fields[found.field];
-  line.replaceChildren(
-    element('strong', 'record', found.record), ` ${found.recordName} `, icon('caret-right'), ' ',
-    ...(found.field === 0 ? [] : [element('strong', 'record', field.id), ` ${field.name}: `]),
-    element('span', field.value ? 'value' : 'none', field.value || 'empty'),
-    field.meaning ? ` (${field.meaning})` : '', element('small', '', found.part)
-  );
-  if (byId('field-list').hidden) return;
-  byId('field-list').replaceChildren(...found.fields.map((other, index) => {
-    const row = element('li', other.value ? '' : 'none');
-    if (index === found.field) row.setAttribute('aria-current', 'true');
+  const current = found.fields[found.field];
+  paint('field', current.end > current.place ? [rangeOf(current.place, current.end)] : []);
+  byId('field-record').textContent = found.record;
+  const more = [current.meaning, found.part].filter(Boolean).join('. ');
+  const value = element('span', 'value');
+  value.append(element('code', '', current.value || 'empty'), more);
+  value.title = current.value;
+  byId('field-now').replaceChildren(element('span', 'title', `${found.recordName}, ${current.id} ${current.name}`), value);
+  byId('fields').replaceChildren(...found.fields.filter((field, index) => index > 0 && (field.value || field === current || showsEmpty)).map(field => {
+    const tile = element('li', field.value ? '' : 'none');
+    if (field === current) tile.setAttribute('aria-current', 'true');
     const button = element('button');
     button.type = 'button';
-    button.append(element('b', '', other.id), element('span', '', other.name), element('code', '', `${other.value || 'empty'}${other.meaning ? ` (${other.meaning})` : ''}`));
+    button.title = `${field.name}: ${field.value || 'empty'}`;
+    button.append(element('span', 'id', `${field.id} `), element('span', 'name', field.name), element('code', '', field.meaning || field.value || 'empty'));
     button.addEventListener('click', () => {
       text.focus();
-      text.setSelectionRange(other.place, other.place);
+      text.setSelectionRange(field.place, field.place);
       void explainField();
     });
-    row.append(button);
-    return row;
+    tile.append(button);
+    return tile;
   }));
-  byId('field-list').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  byId('fields').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
 }
 // Also when the cursor moves with the keyboard or the mouse
 document.addEventListener('selectionchange', () => { if (document.activeElement === text) void explainField(); });
-byId('field-more').addEventListener('click', () => {
-  const open = byId('field-more').getAttribute('aria-expanded') !== 'true';
-  byId('field-more').setAttribute('aria-expanded', String(open));
+function showFieldsButton(): void {
+  const button = byId('hide-fields');
+  button.setAttribute('aria-expanded', String(showsFields));
+  button.ariaLabel = button.title = showsFields ? 'Hide the fields, for more space for the message' : 'Show the fields';
+  button.replaceChildren(icon(showsFields ? 'caret-down' : 'caret-up'));
+}
+byId('hide-fields').addEventListener('click', () => {
+  showsFields = !showsFields;
+  localStorage.setItem('fields', showsFields ? 'shown' : 'hidden');
+  showFieldsButton();
+  void explainField();
+});
+showFieldsButton();
+byId('all-fields').addEventListener('click', () => {
+  showsEmpty = !showsEmpty;
+  byId('all-fields').setAttribute('aria-pressed', String(showsEmpty));
+  byId('all-fields').textContent = showsEmpty ? 'Hide Empty Fields' : 'Show Empty Fields';
   void explainField();
 });
 
@@ -192,7 +268,7 @@ async function checkMessage(notice = ''): Promise<void> {
   const { problems, framed } = message.trim() ? await simulator.check(message, instrument.protocol) : { problems: [], framed: false };
   // A newer check has started since
   if (mine !== checked) return;
-  byId('exact-field').hidden = !framed;
+  byId('exact-field').hidden = !framed || isHost();
   showChecksum();
   byId('problems').replaceChildren(...[...(notice ? [notice] : []), ...problems].map(problem => {
     const line = element('li');
@@ -201,29 +277,24 @@ async function checkMessage(notice = ''): Promise<void> {
   }));
 }
 
+/** A message that is sent exactly as it is keeps its own checksums. */
 function showChecksum(): void {
-  const field = byId<HTMLSelectElement>('checksum');
-  const exact = selected!.exact && !byId('exact-field').hidden;
-  field.disabled = exact;
-  field.title = exact ? 'A message that is sent exactly as it is keeps its own checksums' : 'Use the same setting in the LIS';
+  const exact = !isHost() && selected!.exact && !byId('exact-field').hidden;
+  byId<HTMLFieldSetElement>('checksum-field').disabled = exact;
+  byId('checksum-field').title = exact ? 'A message that is sent exactly as it is keeps its own checksums' : 'Use the same setting on the other side';
 }
 
 function setMessage(message: string, exact = false, notice = ''): void {
-  selected!.message = text.value = message;
+  selected!.message = message;
   selected!.exact = byId('exact').checked = exact;
-  text.setSelectionRange(0, 0);
-  text.scrollTop = 0;
-  void explainField();
+  showText(message);
   saveSoon();
-  void checkMessage(notice);
+  if (notice) void checkMessage(notice);
 }
 
 async function send(instrument: InstrumentSettings, how: HowToSend): Promise<void> {
   lastSent.set(instrument.id, { message: instrument.message, exact: instrument.exact });
-  const outcome = await simulator.send(instrument.id, instrument.message, instrument.exact, how);
-  if (outcome.ok || instrument !== selected) return;
-  wire.classList.add('failed');
-  setTimeout(() => wire.classList.remove('failed'), 900);
+  await simulator.send(instrument.id, instrument.message, instrument.exact, how);
 }
 
 // ---- The conversation ----
@@ -260,13 +331,19 @@ async function copyLog(log: LogEntry[], button: HTMLElement): Promise<void> {
 }
 
 function entryLine(entry: LogEntry, isNew: boolean): HTMLLIElement {
-  const { at, kind, text: content } = entry;
-  const line = element('li', `${kind}${isNew ? ' new' : ''}${onlyCodes(entry) ? ' codes-only' : ''}`);
-  const span = element('span');
-  // The names of control characters are less important than the message
-  const refused = content.includes('<NAK>');
-  content.split(CODES).forEach((piece, index) => span.append(index % 2 && !refused ? element('b', '', piece) : piece));
-  line.append(element('time', '', timeOf(at)), icon(ICONS[kind]), span);
+  const { at, kind, text: content, step } = entry;
+  const only = onlyCodes(entry);
+  const refused = content.includes('<NAK>') || /^A[ER] /.test(step ?? '');
+  const line = element('li', `${kind}${isNew ? ' new' : ''}${only ? ' codes-only' : ''}${refused ? ' refused' : ''}`);
+  const what = element('div');
+  if (step) what.append(element('span', 'step', step));
+  if (!step || !(only || content === '<NAK>')) {
+    const raw = element('span', 'raw');
+    // The names of control characters are less important than the message
+    content.trimEnd().split(CODES).forEach((piece, index) => raw.append(index % 2 ? element('b', '', piece) : piece));
+    what.append(raw);
+  }
+  line.append(element('time', '', timeOf(at)), element('span', 'who', kind === 'sent' ? 'Sent' : kind === 'received' ? 'Received' : ''), what);
   return line;
 }
 
@@ -284,13 +361,12 @@ function addToLog(news: LogEntry[]): void {
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-function travel(direction: 'out' | 'in'): void {
-  if (calm.matches) return;
-  const dot = wire.querySelector<HTMLElement>(`.travel.${direction}`)!;
-  if (dot.getAnimations().length) return;
-  const length = dot.parentElement!.clientWidth;
-  const [from, to] = direction === 'out' ? [-40, length] : [length, -40];
-  dot.animate([{ transform: `translateX(${from}px)`, opacity: 1 }, { transform: `translateX(${to}px)`, opacity: 1 }], { duration: 380, easing: 'ease-in-out' });
+function travel(id: string, direction: 'out' | 'in'): void {
+  const light = devices.get(id)?.querySelector<HTMLElement>(`.travel.${direction}`);
+  if (calm.matches || !light || light.getAnimations().length) return;
+  const length = light.parentElement!.clientWidth;
+  const [from, to] = direction === 'out' ? [-64, length] : [length, -64];
+  light.animate([{ transform: `translateX(${from}px)`, opacity: 1 }, { transform: `translateX(${to}px)`, opacity: 1 }], { duration: 420, easing: 'ease-in-out' });
 }
 
 simulator.onUpdates(updates => {
@@ -298,12 +374,26 @@ simulator.onUpdates(updates => {
   const changed = new Set<string>();
   for (const update of updates) {
     if ('state' in update) {
+      if (update.state === 'connected') ping();
       states.set(update.id, update.state);
       changed.add(update.id);
     } else if ('sending' in update) {
       if (update.sending) sending.add(update.id); else sending.delete(update.id);
       changed.add(update.id);
+    } else if ('message' in update) {
+      const inbox = [{ at: Date.now(), text: update.message }, ...inboxes.get(update.id) ?? []].slice(0, MOST_RECEIVED);
+      inboxes.set(update.id, inbox);
+      if (update.id !== selected?.id) continue;
+      // A person who reads an older message stays there
+      const reads = Number(byId<HTMLSelectElement>('received').value || 0);
+      if (reads > 0) {
+        const place = text.selectionStart;
+        showReceived(Math.min(reads + 1, inbox.length - 1));
+        text.setSelectionRange(place, place);
+      } else showReceived();
     } else {
+      if (update.log.kind === 'sent') travel(update.id, 'out');
+      if (update.log.kind === 'received') travel(update.id, 'in');
       const log = logs.get(update.id) ?? [];
       logs.set(update.id, log);
       log.push(update.log);
@@ -314,8 +404,6 @@ simulator.onUpdates(updates => {
   changed.forEach(showState);
   if (news.length === 0) return;
   addToLog(news);
-  if (news.some(({ kind }) => kind === 'sent')) travel('out');
-  if (news.some(({ kind }) => kind === 'received')) travel('in');
 });
 
 // ---- Saved runs ----
@@ -349,12 +437,16 @@ byId('save-run').addEventListener('click', async () => {
   const instrument = selected!;
   const log = [...logs.get(instrument.id) ?? []];
   if (log.length === 0) return;
-  const sent = lastSent.get(instrument.id) ?? { message: instrument.message, exact: instrument.exact };
+  const sent = isHost() ? { message: text.value, exact: false } : lastSent.get(instrument.id) ?? { message: instrument.message, exact: instrument.exact };
   const run = { savedAt: Date.now(), instrument: instrument.name, protocol: instrument.protocol, log, ...sent };
-  const name = await ask('Save Run', 'Saves the message that was sent last and the conversation, on this computer only. The file is not encrypted.', 'Save', `${instrument.name} ${timeOf(run.savedAt).slice(0, 5)}`);
+  const name = await ask('Save Run', `Saves the ${isHost() ? 'message that is open' : 'message that was sent last'} and the conversation, on this computer only. The file is not encrypted.`, 'Save', `${instrument.name} ${timeOf(run.savedAt).slice(0, 5)}`);
   if (name) await simulator.saveRun({ name, ...run });
 });
-byId('open-runs').addEventListener('click', () => { runs.showModal(); void showRuns(); });
+byId('open-runs').addEventListener('click', () => {
+  byId('use-run').hidden = isHost();
+  runs.showModal();
+  void showRuns();
+});
 byId('close-runs').addEventListener('click', () => runs.close());
 byId('run-folder').addEventListener('click', () => void simulator.showRunFolder());
 byId('copy-run').addEventListener('click', () => { if (opened) void copyLog(opened.run.log, byId('copy-run')); });
@@ -370,29 +462,35 @@ byId('remove-run').addEventListener('click', async () => {
   await showRuns();
 });
 
-// ---- Settings of an instrument ----
+// ---- Settings of a connection ----
 
 const settings = byId<HTMLDialogElement>('settings');
 let edited: InstrumentSettings | null = null;
+const HOST_NAME = 'Test LIS';
+let addresses: string[] = [];
+const setRole = () => chosen('role') as Role;
+const setMode = () => chosen('mode') as 'client' | 'server';
+const nextPort = () => Math.max(5000, ...instruments.map(({ port }) => port)) + 1;
 
 function openSettings(instrument: InstrumentSettings | null): void {
   edited = instrument;
-  byId('settings-title').textContent = instrument ? 'Instrument Settings' : 'Add Instrument';
+  byId('settings-title').textContent = instrument ? 'Connection Settings' : 'Add Connection';
   byId('set-save').textContent = instrument ? 'Save' : 'Add';
   byId('remove').hidden = !instrument;
+  choose('role', instrument?.role ?? 'analyzer');
   byId<HTMLSelectElement>('set-type').replaceChildren(...options(types.map(({ id, name }) => [id, name])));
   byId<HTMLSelectElement>('set-type').value = instrument?.type ?? types[0].id;
   byId('set-name').value = instrument?.name ?? freeName();
-  byId<HTMLSelectElement>('set-mode').value = instrument?.mode ?? 'client';
+  choose('mode', instrument?.mode ?? 'client');
   byId('set-host').value = instrument?.host ?? '127.0.0.1';
-  byId('set-port').value = String(instrument?.port ?? Math.max(5000, ...instruments.map(({ port }) => port)) + 1);
+  byId('set-host').setAttribute('list', 'own-addresses');
+  byId('set-port').value = String(instrument?.port ?? nextPort());
   showProtocols(instrument?.protocol);
-  showAddressHelp();
+  showRole();
   settings.showModal();
 }
 
-function freeName(): string {
-  const name = typeOf(byId<HTMLSelectElement>('set-type').value).name;
+function freeName(name = setRole() === 'host' ? HOST_NAME : typeOf(byId<HTMLSelectElement>('set-type').value).name): string {
   for (let number = 1; ; number++) {
     const free = number === 1 ? name : `${name} ${number}`;
     if (!instruments.some(instrument => instrument !== edited && instrument.name === free)) return free;
@@ -400,60 +498,115 @@ function freeName(): string {
 }
 
 function showProtocols(protocol?: Protocol): void {
-  const { protocols } = typeOf(byId<HTMLSelectElement>('set-type').value);
+  const protocols = setRole() === 'host' ? Object.keys(PROTOCOLS) as Protocol[] : typeOf(byId<HTMLSelectElement>('set-type').value).protocols;
   const field = byId<HTMLSelectElement>('set-protocol');
   field.replaceChildren(...options(protocols.map(name => [name, PROTOCOLS[name]])));
   field.value = protocol && protocols.includes(protocol) ? protocol : protocols[0];
 }
 
+/** Says what is wrong with the address and the port. */
+function showProblem(problem = '', stops = true): void {
+  const line = byId('set-problem');
+  line.hidden = !problem;
+  line.classList.toggle('stops', stops);
+  line.replaceChildren(icon('warning'), problem);
+}
+for (const id of ['set-host', 'set-port']) byId(id).addEventListener('input', () => { showProblem(); showAddressHelp(); });
+
+/** One hint that fits the address in the field. */
 function showAddressHelp(): void {
-  const client = byId<HTMLSelectElement>('set-mode').value === 'client';
-  byId('host-label').textContent = client ? 'Address of the LIS' : 'Wait on address';
-  byId('set-help').textContent = client
-    ? 'Use 127.0.0.1 if the LIS runs on this computer. Use a test installation: the LIS saves these results as real ones.'
-    : 'Use 127.0.0.1 if the LIS runs on this computer. Use 0.0.0.0 to let a LIS on another computer connect.';
+  const host = byId('set-host').value.trim();
+  const other = setRole() === 'host' ? 'analyzer' : 'LIS';
+  const local = host === '127.0.0.1' || host === 'localhost';
+  byId('set-help').textContent = setMode() === 'client'
+    ? `The ${other} must be a TCP server. ${local ? `127.0.0.1 is this computer. For another computer, enter its IP address.` : 'Enter the port that it waits on.'}`
+    : `The ${other} must be a TCP client. ${local ? 'With 127.0.0.1, only programs on this computer can connect. Use 0.0.0.0 to let other computers connect.'
+      : host === '0.0.0.0' ? `It connects to the IP address of this computer${addresses.length ? `: ${addresses.join(', ')}` : ''}.` : `It connects to ${host || 'this address'}.`}`;
 }
 
-byId<HTMLSelectElement>('set-type').addEventListener('change', () => {
-  // A name that a person typed stays
-  if (types.some(({ name }) => byId('set-name').value.startsWith(name))) byId('set-name').value = freeName();
+function showRole(): void {
+  const host = setRole() === 'host';
+  const other = host ? 'analyzer' : 'LIS';
+  byId('type-field').hidden = host;
+  byId('role-help').textContent = host ? 'AckNak receives results and answers them, as a LIS does.' : 'AckNak sends results, as a real analyzer does. Use a test installation: the LIS saves these results as real ones.';
+  const client = setMode() === 'client';
+  byId('host-label').textContent = client ? `Address of the ${other}` : 'Wait on address';
+  showAddressHelp();
+  byId('own-addresses').replaceChildren(...(client ? ['127.0.0.1'] : ['127.0.0.1', '0.0.0.0', ...addresses]).map(address => new Option(address)));
+  showProblem();
+}
+
+/** A name that a person typed stays. */
+function showFreeName(): void {
+  if ([HOST_NAME, ...types.map(({ name }) => name)].some(name => byId('set-name').value.startsWith(name))) byId('set-name').value = freeName();
+}
+document.querySelectorAll('input[name=role]').forEach(field => field.addEventListener('change', () => {
+  // An analyzer usually connects, and a host usually waits
+  if (!edited) choose('mode', setRole() === 'host' ? 'server' : 'client');
+  showFreeName();
   showProtocols();
-});
-byId<HTMLSelectElement>('set-mode').addEventListener('change', showAddressHelp);
+  showRole();
+}));
+byId<HTMLSelectElement>('set-type').addEventListener('change', () => { showFreeName(); showProtocols(); });
+document.querySelectorAll('input[name=mode]').forEach(field => field.addEventListener('change', showRole));
 byId('cancel').addEventListener('click', () => settings.close('cancel'));
 settings.querySelector('form')!.addEventListener('submit', async event => {
   event.preventDefault();
   const changes = {
+    role: setRole(),
     name: byId('set-name').value.trim() || freeName(),
     type: byId<HTMLSelectElement>('set-type').value,
     protocol: byId<HTMLSelectElement>('set-protocol').value as Protocol,
-    mode: byId<HTMLSelectElement>('set-mode').value as 'client' | 'server',
+    mode: setMode(),
     host: byId('set-host').value.trim(),
     port: Number(byId('set-port').value)
   };
-  const instrument = edited ?? { id: crypto.randomUUID(), message: '', exact: false, ...changes };
-  const other = edited && (edited.type !== changes.type || edited.protocol !== changes.protocol);
-  const moved = edited && (edited.mode !== changes.mode || edited.host !== changes.host || edited.port !== changes.port);
+  const instrument = edited ?? { id: crypto.randomUUID(), message: '', exact: false, answer: 'normal' as const, ...changes };
+  const { problem, warning = '' } = await simulator.checkAddress({ ...instrument, ...changes });
+  // A warning is shown one time. The second click on Save accepts it.
+  const accepted = warning && byId('set-problem').textContent === warning;
+  if (problem || (warning && !accepted)) {
+    showProblem(problem || warning, !!problem);
+    byId(!problem ? 'set-save' : problem.startsWith(changes.host) ? 'set-host' : 'set-port').focus();
+    return;
+  }
+  const runs = stateOf(instrument.id) !== 'stopped';
+  const moved = edited && (edited.role !== changes.role || edited.mode !== changes.mode || edited.host !== changes.host || edited.port !== changes.port);
   Object.assign(instrument, changes);
   if (!edited) instruments.push(instrument);
   settings.close();
-  showList();
+  showDevices();
   select(instrument);
-  if (!edited || (other && !instrument.message)) await createMessage();
+  if (!isHost(instrument) && !instrument.message) await createMessage();
   await saveInstruments();
-  if (moved && stateOf(instrument.id) !== 'stopped') await simulator.start(instrument.id);
+  if (moved && runs) await simulator.start(instrument.id);
 });
 byId('remove').addEventListener('click', async () => {
   const removed = edited!;
   settings.close();
-  if (await ask('Delete Instrument', `Delete ${removed.name} and its message? Saved messages stay.`, 'Delete') === null) return;
+  if (await ask('Delete Connection', `Delete ${removed.name} and its message? Saved messages stay.`, 'Delete') === null) return;
   const position = instruments.indexOf(removed);
   instruments.splice(position, 1);
-  [states, logs, lastSent].forEach(map => map.delete(removed.id));
+  [states, logs, lastSent, inboxes].forEach(map => map.delete(removed.id));
   selected = undefined;
-  showList();
+  showDevices();
   select(instruments[Math.min(position, instruments.length - 1)]);
   await saveInstruments();
+});
+/** One analyzer and one host that talk to each other. */
+byId('example').addEventListener('click', async () => {
+  const common = { protocol: 'astm-checksum' as const, host: '127.0.0.1', port: await simulator.freePort(nextPort()), message: '', exact: false, answer: 'normal' as const };
+  const type = types.find(({ id }) => id === 'abbott-m2000')!;
+  instruments.push(
+    { id: crypto.randomUUID(), role: 'analyzer', name: type.name, type: type.id, mode: 'client', ...common },
+    { id: crypto.randomUUID(), role: 'host', name: HOST_NAME, type: 'other', mode: 'server', ...common }
+  );
+  showDevices();
+  select(instruments[0]);
+  await createMessage();
+  await saveInstruments();
+  await simulator.start(instruments[1].id);
+  await simulator.start(instruments[0].id);
 });
 
 /** Asks a question, or for a name. Null means Cancel. */
@@ -483,25 +636,51 @@ async function createMessage(): Promise<void> {
   }));
 }
 
+const saved = byId<HTMLDialogElement>('messages');
 function showMessages(): void {
-  const list = byId<HTMLSelectElement>('saved');
-  list.replaceChildren(new Option(messages.length ? 'Saved messages' : 'No saved messages', ''), ...messages.map(({ name }) => new Option(name)));
-  list.disabled = messages.length === 0;
-  byId<HTMLButtonElement>('forget').disabled = true;
+  byId('no-messages').hidden = messages.length > 0;
+  byId('message-list').replaceChildren(...messages.map(message => {
+    const line = element('li');
+    const use = element('button', '', message.name);
+    use.type = 'button';
+    use.addEventListener('click', () => {
+      saved.close();
+      setMessage(message.text, message.exact);
+    });
+    const remove = element('button');
+    remove.type = 'button';
+    remove.ariaLabel = `Delete ${message.name}`;
+    remove.append(icon('trash'));
+    remove.addEventListener('click', async () => {
+      if (await ask('Delete Message', `Delete the saved message ${message.name}?`, 'Delete') === null) return;
+      messages = messages.filter(other => other !== message);
+      await simulator.saveMessages(messages);
+      showMessages();
+    });
+    line.append(use, remove);
+    return line;
+  }));
 }
+byId('open').addEventListener('click', () => { showMessages(); saved.showModal(); });
+byId('close-messages').addEventListener('click', () => saved.close());
 
-byId('sample').addEventListener('submit', event => { event.preventDefault(); void createMessage(); });
+const creating = byId<HTMLDialogElement>('creating');
+byId('create').addEventListener('click', () => creating.showModal());
+byId('create-cancel').addEventListener('click', () => creating.close());
+byId('sample').addEventListener('submit', () => void createMessage());
 byId<HTMLSelectElement>('test').addEventListener('change', showResults);
 // The whole list of results opens again, not only the ones that match the field
 byId('result').addEventListener('focus', event => (event.target as HTMLInputElement).select());
 let checkTimer: number | undefined;
 text.addEventListener('input', () => {
+  showInk();
   selected!.message = text.value;
   saveSoon();
   clearTimeout(checkTimer);
   checkTimer = setTimeout(() => void checkMessage(), 200);
 });
 text.addEventListener('paste', event => {
+  if (isHost()) return;
   const pasted = event.clipboardData?.getData('text/plain') ?? '';
   // A text field drops or hides control characters, so they are pasted by name
   if (!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(pasted)) return;
@@ -516,12 +695,18 @@ byId('exact').addEventListener('change', () => {
   saveSoon();
   showChecksum();
 });
-byId<HTMLSelectElement>('checksum').addEventListener('change', async () => {
-  selected!.protocol = byId<HTMLSelectElement>('checksum').value as Protocol;
+document.querySelectorAll('input[name=checksum]').forEach(field => field.addEventListener('change', async () => {
+  selected!.protocol = chosen('checksum') as Protocol;
   // The main program reads the protocol from the saved settings
   await saveInstruments();
-  select(selected);
+  byId<HTMLSelectElement>('how').querySelector<HTMLOptionElement>('[value=checksum]')!.disabled = selected!.protocol !== 'astm-checksum';
+  if (byId<HTMLSelectElement>('how').selectedOptions[0]?.disabled) byId<HTMLSelectElement>('how').value = 'normal';
+}));
+byId<HTMLSelectElement>('answer').addEventListener('change', () => {
+  selected!.answer = byId<HTMLSelectElement>('answer').value as HowToAnswer;
+  void saveInstruments();
 });
+byId<HTMLSelectElement>('received').addEventListener('change', () => showReceived(Number(byId<HTMLSelectElement>('received').value)));
 byId('clean').addEventListener('click', async () => {
   if (!text.value.trim()) return;
   setMessage(await simulator.withoutPersonalData(text.value), false, 'Sample IDs are replaced, and names are removed. Read the text: comments can still contain a name.');
@@ -529,32 +714,18 @@ byId('clean').addEventListener('click', async () => {
 byId('open-file').addEventListener('click', async () => {
   const file = await simulator.openFile();
   if (!file) return;
+  saved.close();
   if ('problem' in file) void checkMessage(file.problem);
   else setMessage(file.text, /<(STX|VT|ENQ)>/.test(file.text));
 });
-byId<HTMLSelectElement>('saved').addEventListener('change', () => {
-  const message = messages[byId<HTMLSelectElement>('saved').selectedIndex - 1];
-  byId<HTMLButtonElement>('forget').disabled = !message;
-  if (message) setMessage(message.text, message.exact);
-});
 byId('save').addEventListener('click', async () => {
   if (!text.value.trim()) return;
-  const saved = { text: text.value, exact: selected!.exact };
-  const name = await ask('Save Message', 'The message stays on this computer only. A saved message with the same name is replaced.', 'Save', byId<HTMLSelectElement>('saved').value);
+  const kept = { text: text.value, exact: !isHost() && selected!.exact };
+  const name = await ask('Save Message', 'The message stays on this computer only. A saved message with the same name is replaced.', 'Save', '');
   if (!name) return;
-  messages = [...messages.filter(message => message.name !== name), { name, ...saved }]
+  messages = [...messages.filter(message => message.name !== name), { name, ...kept }]
     .sort((one, other) => one.name.localeCompare(other.name));
   await simulator.saveMessages(messages);
-  showMessages();
-  byId<HTMLSelectElement>('saved').value = name;
-  byId<HTMLButtonElement>('forget').disabled = false;
-});
-byId('forget').addEventListener('click', async () => {
-  const name = byId<HTMLSelectElement>('saved').value;
-  if (!name || await ask('Delete Message', `Delete the saved message ${name}?`, 'Delete') === null) return;
-  messages = messages.filter(message => message.name !== name);
-  await simulator.saveMessages(messages);
-  showMessages();
 });
 
 // ---- Buttons ----
@@ -562,12 +733,45 @@ byId('forget').addEventListener('click', async () => {
 byId('add').addEventListener('click', () => openSettings(null));
 byId('add-first').addEventListener('click', () => openSettings(null));
 byId('edit').addEventListener('click', () => openSettings(selected!));
-byId('toggle').addEventListener('click', () => void (stateOf(selected!.id) === 'stopped' ? simulator.start(selected!.id) : simulator.stop(selected!.id)));
 byId('start-all').addEventListener('click', () => instruments.filter(({ id }) => stateOf(id) === 'stopped').forEach(({ id }) => void simulator.start(id)));
 byId('stop-all').addEventListener('click', () => instruments.forEach(({ id }) => void simulator.stop(id)));
 byId('send').addEventListener('click', () => void send(selected!, byId<HTMLSelectElement>('how').value as HowToSend));
 byId('send-all').addEventListener('click', () => instruments
-  .filter(({ id }) => stateOf(id) === 'connected' && !sending.has(id)).forEach(instrument => void send(instrument, 'normal')));
+  .filter(instrument => !isHost(instrument) && stateOf(instrument.id) === 'connected' && !sending.has(instrument.id)).forEach(instrument => void send(instrument, 'normal')));
+// ---- The sound of a new connection ----
+
+let sound = localStorage.getItem('sound') !== 'off';
+let audio: AudioContext | undefined;
+let lastPing = -Infinity;
+/** A short, soft tone. Both ends of a connection, or many connections at once, make one sound. */
+function ping(): void {
+  if (!sound || performance.now() - lastPing < 400) return;
+  lastPing = performance.now();
+  audio ??= new AudioContext();
+  void audio.resume();
+  const now = audio.currentTime;
+  const volume = new GainNode(audio, { gain: 0 });
+  volume.gain.linearRampToValueAtTime(0.16, now + 0.008);
+  volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+  const tone = new OscillatorNode(audio, { type: 'sine', frequency: 1175 });
+  tone.connect(volume).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now + 0.45);
+}
+function showSound(): void {
+  const button = byId('sound');
+  button.setAttribute('aria-pressed', String(sound));
+  button.title = sound ? 'Sound on: AckNak makes a short sound when a connection starts' : 'Sound off';
+  button.replaceChildren(icon(sound ? 'speaker-high' : 'speaker-slash'));
+}
+byId('sound').addEventListener('click', () => {
+  sound = !sound;
+  localStorage.setItem('sound', sound ? 'on' : 'off');
+  showSound();
+  ping();
+});
+showSound();
+
 byId('codes').addEventListener('click', () => {
   showsCodes = !showsCodes;
   localStorage.setItem('codes', showsCodes ? 'shown' : 'hidden');
@@ -576,11 +780,15 @@ byId('codes').addEventListener('click', () => {
 byId('copy').addEventListener('click', () => void copyLog(logs.get(selected!.id) ?? [], byId('copy')));
 byId('clear').addEventListener('click', () => { logs.delete(selected!.id); entries.replaceChildren(); });
 
+document.querySelectorAll<HTMLInputElement>('input[name=theme]').forEach(field => field.addEventListener('change', () => void simulator.setTheme(field.value as Theme)));
+
 showCodes();
 byId('sample-id').value = 'SIM-0001';
 const start = await simulator.load();
 ({ instruments, messages, types } = start);
 Object.entries(start.states).forEach(([id, state]) => states.set(id, state));
-showMessages();
-showList();
+byId('version').textContent = start.version;
+addresses = start.addresses;
+choose('theme', start.theme);
+showDevices();
 select(instruments[0]);

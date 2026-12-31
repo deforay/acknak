@@ -1,18 +1,22 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import type { InstrumentSettings, SavedMessage } from './shared';
+import type { InstrumentSettings, SavedMessage, Theme } from './shared';
 
-export interface Saved { instruments: InstrumentSettings[]; messages: SavedMessage[] }
+export interface Saved { instruments: InstrumentSettings[]; messages: SavedMessage[]; theme: Theme }
 
 /** Keeps the instruments and messages in one file on this computer. */
 export class Store {
-  readonly saved: Saved = { instruments: [], messages: [] };
+  readonly saved: Saved = { instruments: [], messages: [], theme: 'light' };
 
   constructor(private readonly file: string) {
     if (!existsSync(file)) return;
     try {
-      const { instruments, messages } = JSON.parse(readFileSync(file, 'utf8'));
-      if (Array.isArray(instruments)) this.saved.instruments = instruments;
+      const { instruments, messages, theme } = JSON.parse(readFileSync(file, 'utf8'));
+      if (Array.isArray(instruments)) {
+        // Version 0.1 had analyzers only
+        this.saved.instruments = instruments.map(saved => ({ ...saved, role: saved.role ?? 'analyzer', answer: saved.answer ?? 'normal' }));
+      }
       if (Array.isArray(messages)) this.saved.messages = messages;
+      if (['light', 'dark', 'system'].includes(theme)) this.saved.theme = theme;
     } catch {
       // Kept beside the new file, so that a person can still repair it
       renameSync(file, `${file}.damaged`);

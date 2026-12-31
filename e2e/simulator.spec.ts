@@ -10,7 +10,8 @@ let profile: string;
 let tools: net.Server[] = [];
 
 async function open(): Promise<void> {
-  app = await electron.launch({ args: [path.join(__dirname, '..'), `--user-data-dir=${profile}`], env: { ...process.env, ACKNAK_IN_BACKGROUND: '1' } as Record<string, string> });
+  // Without null, the test tool replaces the colors that the program chose
+  app = await electron.launch({ colorScheme: null, args: [path.join(__dirname, '..'), `--user-data-dir=${profile}`], env: { ...process.env, ACKNAK_IN_BACKGROUND: '1' } as Record<string, string> });
   page = await app.firstWindow();
 }
 /** A tool that accepts every HL7 message. */
@@ -24,13 +25,26 @@ async function tool(): Promise<{ port: number; received: string[] }> {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   return { port: (server.address() as net.AddressInfo).port, received };
 }
-async function add(name: string, type: string, port: number): Promise<void> {
-  await page.getByRole('button', { name: 'Add Instrument' }).filter({ visible: true }).first().click();
-  await page.getByLabel('Instrument type').selectOption(type);
-  await page.getByLabel('Name', { exact: true }).filter({ visible: true }).fill(name);
+interface Settings { role?: 'Analyzer' | 'Host (LIS)'; mode?: 'TCP Client' | 'TCP Server'; protocol?: string }
+async function add(name: string, type: string, port: number, { role = 'Analyzer', mode, protocol }: Settings = {}): Promise<void> {
+  await page.getByRole('button', { name: 'Add Connection' }).filter({ visible: true }).first().click();
+  await page.getByRole('radio', { name: role }).check();
+  if (mode) await page.getByRole('radio', { name: mode }).check();
+  if (role === 'Analyzer') await page.getByLabel('Analyzer type').selectOption(type);
+  if (protocol) await page.locator('#set-protocol').selectOption(protocol);
+  await page.locator('#set-name').fill(name);
   await page.getByLabel('Port').fill(String(port));
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.locator('#name')).toHaveText(name);
+  await expect(device(name)).toHaveAttribute('aria-current', 'true');
+}
+const device = (name: string) => page.locator('.device').filter({ hasText: name });
+const power = (name: string) => page.getByRole('switch', { name: `${name} on` }).click();
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  await new Promise(resolve => server.close(resolve));
+  return port;
 }
 const message = () => page.getByRole('textbox', { name: 'Message' });
 const conversation = () => page.getByRole('list', { name: 'Conversation' });
@@ -46,7 +60,7 @@ test.afterEach(async () => {
 });
 
 test('two instruments send at the same time, and everything is still there after a restart', async () => {
-  await expect(page.getByRole('heading', { name: 'No Instruments Yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No Connections Yet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start All' })).toBeDisabled();
   const [first, second] = [await tool(), await tool()];
   await add('Cobas A', 'roche-cobas-4800', first.port);
@@ -56,26 +70,26 @@ test('two instruments send at the same time, and everything is still there after
   await message().fill((await message().inputValue()).replaceAll('SIM-0001', 'MY-OWN-1'));
 
   await page.getByRole('button', { name: 'Start All' }).click();
-  await expect(page.locator('.card.connected')).toHaveCount(2);
+  await expect(page.locator('.device.connected')).toHaveCount(2);
   await page.getByRole('button', { name: 'Send All' }).click();
   await expect(conversation()).toContainText('The LIS accepted the message.');
   expect(second.received.join('')).toContain('MY-OWN-1');
-  await page.getByRole('button', { name: 'Cobas A' }).click();
+  await page.getByRole('button', { name: /^Cobas A/ }).click();
   await expect(conversation()).toContainText('The LIS accepted the message.');
   expect(first.received.join('')).toContain('SIM-0001&ROCHE');
 
   await app.close();
   await open();
-  await page.getByRole('button', { name: 'Alinity B' }).click();
+  await page.getByRole('button', { name: /^Alinity B/ }).click();
   await expect(message()).toHaveValue(/MY-OWN-1/);
-  await expect(page.locator('#state')).toHaveText('Stopped');
+  await expect(device('Alinity B')).toContainText('Off');
 });
 
 test('a pasted message is checked, cleaned, saved, and sent as it is', async () => {
   const { port, received } = await tool();
   await add('Test', 'other', port);
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await expect(page.locator('#state')).toHaveText('Connected');
+  await power('Test');
+  await expect(device('Test')).toContainText('Connected');
 
   await message().fill('H|\\^&|||x\nL|1');
   await expect(page.locator('#problems')).toContainText('This looks like an ASTM message');
@@ -96,12 +110,13 @@ test('a pasted message is checked, cleaned, saved, and sent as it is', async () 
   await page.getByRole('button', { name: 'Remove Patient Data' }).click();
   await expect(message()).not.toHaveValue(/Doe|REAL123|<VT>/);
   await expect(message()).toHaveValue(/SIM-0001/);
-  await page.getByRole('button', { name: 'Save Message' }).click();
-  await page.locator('#ask-name').fill('My case');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('#ask-name').fill('My case');
+  await page.locator('#ask-ok').click();
+  await expect(page.locator('#ask')).toBeHidden();
   await message().fill('');
-  await page.getByLabel('Saved messages').selectOption('');
-  await page.getByLabel('Saved messages').selectOption('My case');
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'My case', exact: true }).click();
   await expect(message()).toHaveValue(/SIM-0001/);
   expect(readFileSync(path.join(profile, 'acknak.json'), 'utf8')).toContain('My case');
 });
@@ -113,17 +128,26 @@ test('names the record and the field at the cursor', async () => {
     field.focus();
     field.setSelectionRange(field.value.indexOf(at.place) + at.extra, field.value.indexOf(at.place) + at.extra);
   }, { place, extra });
+  const current = () => page.locator('#fields [aria-current=true]');
   await cursor('1250', 2);
-  await expect(page.locator('#field-text')).toContainText('OBX Test result');
-  await expect(page.locator('#field-text')).toContainText('OBX-5 Result value: 1250');
+  await expect(page.locator('#field-now')).toContainText('Test result, OBX-5 Result value');
+  await expect(current()).toHaveText('OBX-5 Result value1250');
   await message().press('End');
-  await expect(page.locator('#field-text')).toContainText('OBX-11 Result status: F (final)');
-  await page.getByRole('button', { name: 'All Fields' }).click();
+  await expect(current()).toHaveText('OBX-11 Result statusfinal');
+  await page.getByRole('button', { name: 'Show Empty Fields' }).click();
+  await expect(page.getByRole('button', { name: 'OBX-8 ' })).toContainText('empty');
   await page.getByRole('button', { name: /OBX-3/ }).click();
-  await expect(page.locator('#field-text')).toContainText('OBX-3 Test (observation ID)');
-  await expect(page.locator('#field-text')).toContainText('Part 1 (Code): HIV');
+  await expect(page.locator('#field-now')).toContainText('OBX-3 Test (observation ID)');
+  await expect(page.locator('#field-now')).toContainText('Part 1 (Code): HIV');
+  // Without the rows, the message gets their space, and the bar still names the field
+  const height = () => page.locator('.screen').evaluate(screen => screen.clientHeight);
+  const before = await height();
+  await page.getByRole('button', { name: /^Hide the fields/ }).click();
+  await expect(page.locator('#fields')).toBeHidden();
+  expect(await height()).toBeGreaterThan(before + 80);
+  await page.getByRole('button', { name: 'Show the fields' }).click();
   await cursor('S-77');
-  await expect(page.locator('#field-text')).toContainText('SPM-2 Sample ID: S-77');
+  await expect(current()).toHaveText('SPM-2 Sample IDS-77');
 });
 
 test('hides control characters, copies the log, and saves a run that is there after a restart', async () => {
@@ -132,16 +156,16 @@ test('hides control characters, copies the log, and saves a run that is there af
   const copied = () => app.evaluate(() => (globalThis as any).copied as string);
   const { port } = await tool();
   await add('Test', 'other', port);
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await power('Test');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(conversation()).toContainText('The LIS accepted the message.');
   await expect(conversation().getByText('<VT>').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Copy' }).click();
+  await page.locator('#copy').click();
   await expect.poll(copied).toContain('<VT>MSH|');
 
   await page.getByRole('button', { name: 'Control Characters' }).click();
   await expect(conversation().getByText('<VT>').first()).toBeHidden();
-  await page.getByRole('button', { name: /Copy|Copied/ }).click();
+  await page.locator('#copy').click();
   await expect.poll(copied).not.toContain('<VT>');
   expect(await copied()).toContain('-> MSH|');
   expect(await copied()).toContain('SIM-0001');
@@ -149,8 +173,8 @@ test('hides control characters, copies the log, and saves a run that is there af
   // The run keeps the message that was sent, not the one that is open now
   await message().fill('changed later');
   await page.getByRole('button', { name: 'Save Run' }).click();
-  await page.getByLabel('Name', { exact: true }).filter({ visible: true }).fill('First run');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('#ask-name').fill('First run');
+  await page.locator('#ask-ok').click();
   await expect(page.locator('#ask')).toBeHidden();
 
   await app.close();
@@ -176,7 +200,7 @@ test('sends ASTM with a checksum, and then without one', async () => {
   tools.push(server);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   await add('Test', 'abbott-m2000', (server.address() as net.AddressInfo).port);
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await power('Test');
   const sendAll = async () => {
     received.length = 0;
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -184,8 +208,7 @@ test('sends ASTM with a checksum, and then without one', async () => {
     return received.join('');
   };
   expect(await sendAll()).toMatch(/\x03[0-9A-F]{2}\r\n/);
-  await page.locator('#checksum').selectOption('Without');
-  await expect(page.locator('#address')).toContainText('ASTM without checksum');
+  await page.getByRole('radio', { name: 'Without' }).check();
   const plain = await sendAll();
   expect(plain).toMatch(/\x03\r\n/);
   expect(plain).not.toMatch(/\x03[0-9A-F]{2}/);
@@ -195,6 +218,124 @@ test('a damaged settings file does not stop the start, and is kept', async () =>
   await app.close();
   writeFileSync(path.join(profile, 'acknak.json'), '{"instruments": [');
   await open();
-  await expect(page.getByRole('heading', { name: 'No Instruments Yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No Connections Yet' })).toBeVisible();
   expect(readFileSync(path.join(profile, 'acknak.json.damaged'), 'utf8')).toBe('{"instruments": [');
+});
+
+test('an analyzer and a host talk to each other, each as TCP client and as TCP server', async () => {
+  for (const [number, hostMode] of (['TCP Server', 'TCP Client'] as const).entries()) {
+    const port = await freePort();
+    const [host, analyzer] = [`LIS ${number}`, `Machine ${number}`];
+    await add(host, '', port, { role: 'Host (LIS)', mode: hostMode, protocol: 'astm-checksum' });
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeHidden();
+    await power(host);
+    await add(analyzer, 'abbott-m2000', port, { mode: hostMode === 'TCP Server' ? 'TCP Client' : 'TCP Server' });
+    await power(analyzer);
+    await expect(device(host)).toContainText('Connected');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(conversation()).toContainText('The LIS accepted all parts of the message.');
+    await page.getByRole('button', { name: new RegExp(`^${host}`) }).click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^H\|[^]*SIM-0001[^]*\nL\|1/);
+    await expect(conversation()).toContainText('The host received a message.');
+  }
+  // The page has the color of the selected role
+  const band = () => page.evaluate(() => getComputedStyle(document.body).borderTopColor);
+  await expect.poll(band).toBe('rgb(184, 161, 255)');
+  await page.getByRole('button', { name: /^Machine 1/ }).click();
+  await expect.poll(band).toBe('rgb(255, 201, 31)');
+  await page.getByRole('button', { name: /^LIS 1/ }).click();
+  // The answer changes at once, without a new start
+  await page.getByLabel('How to answer').selectOption('Refuse everything');
+  await page.getByRole('button', { name: /^Machine 1/ }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(conversation()).toContainText('The LIS refused the same part 6 times (NAK).');
+});
+
+test('the example works with one click, also when its usual port is used', async () => {
+  const other = net.createServer();
+  tools.push(other);
+  // An error means that another program has the port already, which is as good
+  await new Promise<void>(resolve => other.once('error', () => resolve()).listen(5001, '127.0.0.1', resolve));
+  await page.getByRole('button', { name: 'Try an Example' }).click();
+  await expect(page.locator('.device.connected')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(conversation()).toContainText('The LIS accepted all parts of the message.');
+});
+
+test('is light until the person chooses dark or system, and remembers the choice', async () => {
+  const colors = () => page.evaluate(() => [document.body, document.querySelector('#add-first')!].map(part => getComputedStyle(part).backgroundColor));
+  const [light, dark] = [['rgb(215, 215, 215)', 'rgb(255, 201, 31)'], ['rgb(41, 41, 41)', 'rgb(243, 205, 85)']];
+  await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
+  expect(await colors()).toEqual(light);
+  await page.getByRole('radio', { name: 'Dark' }).check();
+  await expect.poll(colors).toEqual(dark);
+  await app.close();
+  await open();
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  expect(await colors()).toEqual(dark);
+  await page.getByRole('radio', { name: /System/ }).check();
+  await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('system');
+});
+
+test('connections from version 0.1 are still there, as analyzers', async () => {
+  await app.close();
+  const old = { id: 'a', name: 'Old one', type: 'other', protocol: 'hl7', mode: 'client', host: '127.0.0.1', port: 5001, message: 'MSH|^~\\&|A', exact: false };
+  writeFileSync(path.join(profile, 'acknak.json'), JSON.stringify({ instruments: [old], messages: [] }));
+  await open();
+  await expect(device('Old one')).toContainText('Analyzer');
+  await expect(message()).toHaveValue('MSH|^~\\&|A');
+});
+
+test('makes one sound when a connection starts, and none when the sound is off', async () => {
+  await page.evaluate(() => {
+    const start = OscillatorNode.prototype.start;
+    (window as any).sounds = 0;
+    OscillatorNode.prototype.start = function (when) { (window as any).sounds++; start.call(this, when); };
+  });
+  const sounds = () => page.evaluate(() => (window as any).sounds);
+  await page.getByRole('button', { name: 'Try an Example' }).click();
+  await expect(page.locator('.device.connected')).toHaveCount(2);
+  expect(await sounds()).toBe(1);
+  await page.getByRole('button', { name: 'Connection sound' }).click();
+  await page.getByRole('button', { name: 'Stop All' }).click();
+  await expect(page.locator('.device.stopped')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Start All' }).click();
+  await expect(page.locator('.device.connected')).toHaveCount(2);
+  expect(await sounds()).toBe(1);
+  await app.close();
+  await open();
+  await expect(page.getByRole('button', { name: 'Connection sound' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('refuses a used port and a wrong address, and accepts them after a change', async () => {
+  const [port, { port: used }] = [await freePort(), await tool()];
+  await add('First', '', port, { role: 'Host (LIS)' });
+  await expect(device('First')).toContainText(`127.0.0.1:${port}`);
+  await page.getByRole('button', { name: 'Add Connection' }).first().click();
+  await page.getByRole('radio', { name: 'Host (LIS)' }).check();
+  await page.locator('#set-name').fill('Second');
+  const save = () => page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByLabel('Port').fill(String(port));
+  await save();
+  await expect(page.getByRole('alert')).toContainText(`First waits on port ${port} already.`);
+  await page.getByLabel('Port').fill(String(used));
+  await expect(page.getByRole('alert')).toBeHidden();
+  await save();
+  await expect(page.getByRole('alert')).toContainText('Another program on this computer uses port');
+  await page.getByLabel('Port').fill(String(await freePort()));
+  await page.locator('#set-host').fill('300.1.1.1');
+  await save();
+  await expect(page.getByRole('alert')).toContainText('300.1.1.1 is not a correct IP address');
+  await expect(page.locator('.device')).toHaveCount(1);
+  await page.locator('#set-host').fill('0.0.0.0');
+  await save();
+  await expect(device('Second')).toContainText('0.0.0.0:');
+
+  // A running connection can be saved again with its own port
+  await power('Second');
+  await expect(device('Second')).toContainText('Waiting');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('#set-save').click();
+  await expect(page.locator('#settings')).toBeHidden();
+  await expect(device('Second')).toContainText('Waiting');
 });

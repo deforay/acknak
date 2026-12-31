@@ -131,7 +131,7 @@ export function explain(text: string, place: number): Explanation | null {
     // An empty field at the end of the line has no character of its own
     const where = kept[start]?.place ?? text.length;
     const { id, name } = nameOf(index);
-    fields.push({ id: isHl7 && index === 0 ? type : id, name: isHl7 && index === 0 ? 'Segment name' : name, value, meaning: meaningOf(id, value), place: where });
+    fields.push({ id: isHl7 && index === 0 ? type : id, name: isHl7 && index === 0 ? 'Segment name' : name, value, meaning: meaningOf(id, value), place: where, end: value ? kept[start + value.length - 1].place + 1 : where });
     start += value.length + 1;
   });
 

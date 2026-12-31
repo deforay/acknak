@@ -129,7 +129,7 @@ describe('a simulated instrument', () => {
     const { instrument } = await connected(port);
     assert.equal((await instrument.send(ASTM, 'stop')).ok, true);
     assert.equal(instrument.state, 'waiting');
-    assert.equal((await instrument.send(ASTM)).text, 'The instrument is not connected.');
+    assert.equal((await instrument.send(ASTM)).text, 'The analyzer is not connected.');
     assert.ok(!seen.includes('\x04'));
     await until(instrument, 'connected');
     assert.equal((await instrument.send(ASTM)).ok, true);

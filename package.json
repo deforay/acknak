@@ -1,8 +1,8 @@
 {
   "name": "acknak",
   "productName": "AckNak",
-  "version": "0.1.0",
-  "description": "ASTM and HL7 instrument simulator. Plays laboratory instruments that send ASTM and HL7 results over the network",
+  "version": "0.2.0",
+  "description": "ASTM and HL7 simulator. Acts as laboratory analyzers that send results, or as a host (LIS) that receives them",
   "private": true,
   "license": "AGPL-3.0-only",
   "main": "dist/main.js",
@@ -14,6 +14,8 @@
     "package": "npm run build && electron-builder --publish never"
   },
   "devDependencies": {
+    "@fontsource/barlow-semi-condensed": "6.0.2",
+    "@fontsource/jetbrains-mono": "6.0.2",
     "@phosphor-icons/web": "2.1.2",
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",
@@ -23,10 +25,28 @@
   },
   "build": {
     "appId": "org.deforay.acknak",
-    "directories": { "output": "release" },
-    "files": ["dist/**/*", "!dist/test/**", "!dist/src/**", "package.json"],
-    "mac": { "target": "dmg" },
-    "win": { "target": ["nsis", "portable"] },
-    "linux": { "target": "deb", "category": "Development", "maintainer": "AckNak" }
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/test/**",
+      "!dist/src/**",
+      "package.json"
+    ],
+    "mac": {
+      "target": "dmg"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "linux": {
+      "target": "deb",
+      "category": "Development",
+      "maintainer": "AckNak"
+    }
   }
 }

@@ -1,6 +1,7 @@
-import { EventEmitter } from 'node:events';
-import * as net from 'node:net';
-import type { Address, ConnectionState, HowToSend, LogEntry, SendOutcome } from '../shared';
+import type * as net from 'node:net';
+import type { HowToSend, SendOutcome } from '../shared';
+import { Connection } from './connection';
+import { stepOf } from './steps';
 import { visible, type Part } from './wire';
 
 interface Times { answerMs: number; reconnectMs: number; pieceMs: number; lateMs: number }
@@ -8,15 +9,10 @@ const TIMES: Times = { answerMs: 30_000, reconnectMs: 2_000, pieceMs: 15, lateMs
 const MOST_TRIES = 6;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** One simulated instrument: its connection, and the sending of messages with the answers to them. */
-export class SimulatedInstrument extends EventEmitter<{ state: [ConnectionState]; log: [LogEntry]; sending: [boolean] }> {
-  state: ConnectionState = 'stopped';
+/** AckNak as analyzer: sends messages, and waits for the answers to them. */
+export class SimulatedInstrument extends Connection {
   sending = false;
-  private address: Address | null = null;
-  private server: net.Server | null = null;
-  private socket: net.Socket | null = null;
-  private reconnect: NodeJS.Timeout | null = null;
-  private lastProblem = '';
+  protected readonly other = 'LIS';
   private inbox = '';
   /** When the last EOT was sent. 0 when no late answer to it can come any more. */
   private endedAt = 0;
@@ -24,104 +20,28 @@ export class SimulatedInstrument extends EventEmitter<{ state: [ConnectionState]
   private readonly times: Times;
 
   constructor(times: Partial<Times> = {}) {
-    super();
+    super(times.reconnectMs ?? TIMES.reconnectMs);
     this.times = { ...TIMES, ...times };
   }
 
-  start(address: Address): void {
-    this.stop();
-    this.address = address;
-    this.lastProblem = '';
-    this.changeState('waiting');
-    if (address.mode === 'client') {
-      this.log('info', `Connecting to ${address.host}, port ${address.port}`);
-      this.connect(address);
-    } else {
-      this.listen(address);
-    }
-  }
-
-  stop(): void {
-    if (!this.address) return;
-    this.address = null;
-    if (this.reconnect) clearTimeout(this.reconnect);
-    this.server?.close();
-    this.server = null;
-    this.drop();
-    this.log('info', 'Stopped');
-    this.changeState('stopped');
-  }
-
-  private listen(address: Address): void {
-    const server = net.createServer(socket => {
-      if (this.socket) this.log('info', 'A new connection replaces the one before');
-      this.drop();
-      this.use(socket, `Connected with ${socket.remoteAddress?.replace('::ffff:', '')}`);
-    });
-    this.server = server;
-    server.on('error', (error: NodeJS.ErrnoException) => {
-      if (this.server !== server) return;
-      this.log('problem', error.code === 'EADDRINUSE' ? `Port ${address.port} is used by another program or instrument`
-        : `Cannot wait for connections: ${error.message}`);
-      this.server = null;
-      this.address = null;
-      this.changeState('stopped');
-    });
-    server.listen(address.port, address.host, () => this.log('info', `Waiting for the LIS on port ${address.port}`));
-  }
-
-  private connect(address: Address): void {
-    const socket = net.connect(address.port, address.host);
-    this.socket = socket;
-    socket.once('connect', () => this.use(socket, `Connected to ${address.host}, port ${address.port}`));
-    socket.on('error', (error: NodeJS.ErrnoException) => {
-      const text = error.code === 'ECONNREFUSED' ? 'No program answers on this address and port. The simulator tries again.' : error.message;
-      // The same reason again and again tells nothing new
-      if (this.socket === socket && text !== this.lastProblem) this.log('problem', text);
-      this.lastProblem = text;
-    });
-    socket.once('close', () => {
-      if (this.socket !== socket || this.address !== address) return;
-      this.socket = null;
-      this.reconnect = setTimeout(() => this.connect(address), this.times.reconnectMs);
-    });
-  }
-
-  private use(socket: net.Socket, text: string): void {
-    this.socket = socket;
-    this.lastProblem = '';
+  protected opened(): void {
     this.inbox = '';
     this.endedAt = 0;
-    socket.setNoDelay(true);
-    socket.on('data', data => {
-      this.log('received', visible(data));
-      this.inbox += data.toString('latin1');
-      this.waiting?.();
-    });
-    if (this.address?.mode === 'server') socket.on('error', () => { /* 'close' follows */ });
-    socket.once('close', () => {
-      if (this.state === 'connected' && (this.socket === socket || this.socket === null)) {
-        this.socket = null;
-        this.log('info', 'The connection is closed');
-        this.changeState('waiting');
-      }
-      this.waiting?.();
-    });
-    this.log('ok', text);
-    this.changeState('connected');
   }
 
-  private drop(): void {
-    const socket = this.socket;
-    this.socket = null;
-    socket?.destroy();
+  protected received(data: Buffer): void {
+    this.inbox += data.toString('latin1');
+    this.waiting?.();
+  }
+
+  protected ended(): void {
     this.waiting?.();
   }
 
   async send(parts: Part[], how: HowToSend = 'normal'): Promise<SendOutcome> {
     if (this.sending) return { ok: false, text: 'The message before is not finished yet.' };
     const socket = this.socket;
-    if (this.state !== 'connected' || !socket) return { ok: false, text: 'The instrument is not connected.' };
+    if (this.state !== 'connected' || !socket) return { ok: false, text: 'The analyzer is not connected.' };
     if (parts.length === 0) return { ok: false, text: 'The message is empty.' };
     this.sending = true;
     this.emit('sending', true);
@@ -167,7 +87,7 @@ export class SimulatedInstrument extends EventEmitter<{ state: [ConnectionState]
         if (answer === '\x06') break;
         if (answer === '\x04') return this.giveUp(socket, 'The LIS stopped the transmission (EOT).');
         if (attempt === MOST_TRIES) return this.giveUp(socket, `The LIS refused the same part ${MOST_TRIES} times (NAK).`);
-        this.log('info', 'The LIS refused this part (NAK). The simulator sends it again.');
+        this.log('info', 'The LIS refused this part (NAK). AckNak sends it again.');
       }
     }
     if (answers === 0) return { ok: true, text: 'Sent. This text needs no answer.' };
@@ -200,7 +120,7 @@ export class SimulatedInstrument extends EventEmitter<{ state: [ConnectionState]
 
   private async write(socket: net.Socket, bytes: Buffer, inPieces: boolean): Promise<void> {
     if (socket.destroyed) throw new Error('The connection closed before the message was complete.');
-    this.log('sent', visible(bytes));
+    this.log('sent', visible(bytes), stepOf(bytes));
     const size = inPieces ? Math.max(1, Math.ceil(bytes.length / 20)) : bytes.length;
     for (let start = 0; start < bytes.length; start += size) {
       if (socket.destroyed) throw new Error('The connection closed before the message was complete.');
@@ -239,16 +159,6 @@ export class SimulatedInstrument extends EventEmitter<{ state: [ConnectionState]
       this.waiting = look;
       look();
     });
-  }
-
-  private log(kind: LogEntry['kind'], text: string): void {
-    this.emit('log', { at: Date.now(), kind, text });
-  }
-
-  private changeState(state: ConnectionState): void {
-    if (this.state === state) return;
-    this.state = state;
-    this.emit('state', state);
   }
 }
 

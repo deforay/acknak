@@ -1,13 +1,15 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
 import { readFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { checkPlace, freePort, ownAddresses, portProblem } from './core/address';
+import { SimulatedHost } from './core/host';
 import { SimulatedInstrument } from './core/instrument';
 import { explain } from './core/fields';
 import { problemsIn, withoutPersonalData } from './core/message';
 import { INSTRUMENT_TYPES, sampleMessage } from './core/samples';
 import { astmParts, exactParts, hl7Parts, isFramed, visible, withoutFrames } from './core/wire';
-import type { HowToSend, InstrumentSettings, Protocol, Run, SavedMessage, StartData, Update } from './shared';
+import type { HowToSend, InstrumentSettings, Protocol, Run, SavedMessage, StartData, Theme, Update } from './shared';
 import { Runs } from './runs';
 import { Store } from './store';
 
@@ -18,7 +20,7 @@ const ICON = path.join(__dirname, 'page', 'icon.png');
 let window: BrowserWindow | null = null;
 let store: Store;
 let runs: Runs;
-const running = new Map<string, SimulatedInstrument>();
+const running = new Map<string, SimulatedInstrument | SimulatedHost>();
 
 // The page gets news in groups, so that a long log does not slow it down
 let updates: Update[] = [];
@@ -38,14 +40,24 @@ function settingsOf(id: string): InstrumentSettings {
   return settings;
 }
 
-function instrument(id: string): SimulatedInstrument {
+/** The running connection, made new when the role changed. */
+function connectionOf({ id, role, protocol, answer }: InstrumentSettings): SimulatedInstrument | SimulatedHost {
   let found = running.get(id);
+  if (found && found instanceof SimulatedHost !== (role === 'host')) {
+    found.stop();
+    found = undefined;
+  }
   if (!found) {
-    found = new SimulatedInstrument();
+    found = role === 'host' ? new SimulatedHost() : new SimulatedInstrument();
+    found.on('message', message => tell({ id, message }));
     found.on('state', state => tell({ id, state }));
     found.on('sending', sending => tell({ id, sending }));
     found.on('log', log => tell({ id, log }));
     running.set(id, found);
+  }
+  if (found instanceof SimulatedHost) {
+    found.protocol = protocol;
+    found.answer = answer;
   }
   return found;
 }
@@ -63,24 +75,49 @@ function answerPage(): void {
 
   answer('load', (): StartData => ({
     ...store.saved,
+    version: app.getVersion(),
+    addresses: ownAddresses(),
     types: INSTRUMENT_TYPES.map(({ id, name, protocols, tests }) => ({ id, name, protocols, tests })),
     states: Object.fromEntries([...running].map(([id, { state }]) => [id, state]))
   }));
   answer('save-instruments', (instruments: InstrumentSettings[]) => {
     store.save({ instruments });
     for (const [id, simulated] of running) {
-      if (instruments.some(kept => kept.id === id)) continue;
+      const kept = instruments.find(settings => settings.id === id);
+      // A change of the answer or the protocol works at once
+      if (kept) {
+        connectionOf(kept);
+        continue;
+      }
       simulated.stop();
       running.delete(id);
     }
   });
   answer('save-messages', (messages: SavedMessage[]) => store.save({ messages }));
-  answer('start', (id: string) => {
-    const { mode, host, port } = settingsOf(id);
-    instrument(id).start({ mode, host, port });
+  answer('check-address', async (settings: InstrumentSettings) => {
+    const check = checkPlace(settings, store.saved.instruments);
+    if (check.problem || settings.mode === 'client') return check;
+    // A server that runs already uses its own port
+    const before = store.saved.instruments.find(({ id }) => id === settings.id);
+    const runs = before?.mode === 'server' && before.host === settings.host && before.port === settings.port && (running.get(settings.id)?.state ?? 'stopped') !== 'stopped';
+    const problem = runs ? '' : await portProblem(settings.host, settings.port);
+    return problem ? { problem } : check;
   });
-  answer('stop', (id: string) => instrument(id).stop());
-  answer('send', (id: string, text: string, exact: boolean, how: HowToSend) => instrument(id).send(partsOf(settingsOf(id), text, exact), how));
+  answer('free-port', (from: number) => freePort(from));
+  answer('start', (id: string) => {
+    const settings = settingsOf(id);
+    const { mode, host, port } = settings;
+    connectionOf(settings).start({ mode, host, port });
+  });
+  answer('stop', (id: string) => running.get(id)?.stop());
+  answer('set-theme', (theme: Theme) => {
+    nativeTheme.themeSource = theme;
+    store.save({ theme });
+  });
+  answer('send', (id: string, text: string, exact: boolean, how: HowToSend) => {
+    const connection = connectionOf(settingsOf(id));
+    return connection instanceof SimulatedInstrument ? connection.send(partsOf(settingsOf(id), text, exact), how) : { ok: false, text: 'A host does not send messages.' };
+  });
   answer('sample', (type: string, protocol: Protocol, request) => sampleMessage(type, protocol, { ...request, time: new Date(request.time) }));
   answer('check', (text: string, protocol: Protocol) => ({ problems: problemsIn(text, protocol), framed: isFramed(text) }));
   answer('explain', (text: string, place: number) => explain(text, place));
@@ -106,13 +143,14 @@ function answerPage(): void {
 
 function openWindow(): void {
   window = new BrowserWindow({
-    width: 1320, height: 860, minWidth: 940, minHeight: 600, backgroundColor: '#f3f6f7', show: false, title: 'AckNak', icon: ICON,
+    width: 1320, height: 860, minWidth: 940, minHeight: 600, backgroundColor: nativeTheme.shouldUseDarkColors ? '#292929' : '#d7d7d7', show: false, title: 'AckNak', icon: ICON,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false }
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (url !== pathToFileURL(PAGE).href) event.preventDefault(); });
   window.on('closed', () => { window = null; });
-  // A test must not take the keyboard from the person at this computer
+  // A test must not take the keyboard from the person at this computer, or make sounds
+  window.webContents.setAudioMuted(!!process.env.ACKNAK_IN_BACKGROUND);
   window.once('ready-to-show', () => process.env.ACKNAK_IN_BACKGROUND ? window?.showInactive() : window?.show());
   void window.loadFile(PAGE);
 }
@@ -129,6 +167,8 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
     store = new Store(path.join(app.getPath('userData'), 'acknak.json'));
     runs = new Runs(path.join(app.getPath('userData'), 'runs'));
+    // The page, the dialogs and the window frame all follow this
+    nativeTheme.themeSource = store.saved.theme;
     answerPage();
     openWindow();
   });
