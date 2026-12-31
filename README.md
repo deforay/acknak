@@ -11,6 +11,8 @@ The name comes from the two answers in ASTM: ACK (accepted) and NAK (refused). T
 
 As analyzer, connect it only to a test installation. The receiving program saves the results as real ones.
 
+![The AckNak window](docs/assets/images/window.png)
+
 ## What it does
 
 - It runs several connections at the same time, each with its own role, message and conversation.
@@ -30,39 +32,6 @@ As analyzer, connect it only to a test installation. The receiving program saves
 
 It does not support serial connections (RS232).
 
-## Read a message
-
-Select **Read a Message** at the top to see what a message means. This needs no connection. Paste an ASTM or HL7 message, or open a file. AckNak names every record, every field and every part of a field. Select a row to find it in the text.
-
-AckNak does not send or save the text on this screen.
-
-## Ways to send
-
-| Way | What it tests |
-|---|---|
-| Normal | The usual conversation |
-| In small pieces, slowly | A slow network |
-| Two times | The same message again |
-| With one wrong checksum, then correct | The LIS must refuse the wrong frame (ASTM with checksum only) |
-| Close the connection in the middle | A power cut or a broken cable |
-
-## Ways to answer as a host
-
-| Way | What it tests |
-|---|---|
-| Accept correct messages | The usual conversation. A wrong checksum is refused. |
-| Refuse one time, then accept | The analyzer must send the refused part again |
-| Refuse everything | The analyzer must stop and show an error |
-| Answer 5 seconds late | A slow LIS |
-| Do not answer | The analyzer must stop waiting after some time |
-| Close the connection | A LIS that stops in the middle |
-
-A host does not answer questions about test orders yet.
-
-## Send a text exactly as it is
-
-A pasted text can contain control characters, for example from a network recording. The program shows them by name: `<STX>`, `<ETX>`, `<CR>`. With **Send exactly as it is**, it sends every byte of this text. Without it, the program makes new frames and checksums.
-
 ## Start it from the source
 
 You need Node.js 22 or newer.
@@ -80,12 +49,15 @@ npm start
 | `npm run e2e` | Tests the window |
 | `npm run package` | Makes an installer for this computer in `release/` |
 
-## Versions
+The text of the user guide is in `docs/`. To see it as a site, run:
 
-The version is in **Options**, the gear at the top. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+```bash
+uvx --with-requirements docs/requirements-lock.txt mkdocs serve
+```
 
-## Where it keeps the data
+## More
 
-The connections and saved messages are in one file on this computer, `acknak.json`, in the data folder of the program. Each saved run is one file in the folder `runs` beside it. To send a run to somebody, select **Saved Runs**, then **Show Files**, and copy its file.
+- [User guide](https://deforay.github.io/acknak/): installation, tasks, problems and all settings
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version
 
-The files are not encrypted. Do not save messages with real patient data.
+Do not save messages with real patient data. The files of AckNak are not encrypted.

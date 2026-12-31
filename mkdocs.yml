@@ -1,0 +1,99 @@
+site_name: AckNak User Guide
+site_description: How to test laboratory connections with AckNak, the ASTM and HL7 simulator.
+site_url: https://deforay.github.io/acknak/
+repo_url: https://github.com/deforay/acknak
+repo_name: deforay/acknak
+
+theme:
+  name: material
+  logo: assets/images/icon.svg
+  favicon: assets/images/icon.svg
+  # The colors are in assets/stylesheets/site.css
+  font:
+    text: Source Sans 3
+    code: Roboto Mono
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.tracking
+    - navigation.top
+    - navigation.path
+    - toc.follow
+    - content.tabs.link
+    - content.code.copy
+  icon:
+    repo: fontawesome/brands/github
+
+nav:
+  - Home: index.md
+  - Start:
+      - Install AckNak: guide/install.md
+      - Send your first message: guide/first-message.md
+      - The window: guide/window.md
+  - Tasks:
+      - Test a LIS: guide/test-a-lis.md
+      - Test an analyzer: guide/test-an-analyzer.md
+      - Send your own message: guide/own-message.md
+      - Read a message: guide/read-a-message.md
+      - Test faults on purpose: guide/test-faults.md
+      - Save and share a run: guide/runs.md
+  - Problems: guide/problems.md
+  - Reference:
+      - Settings and choices: guide/settings.md
+      - Versions: versions.md
+
+# A link that leads nowhere stops the build
+strict: true
+validation:
+  links:
+    unrecognized_links: warn
+    anchors: warn
+  nav:
+    omitted_files: warn
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      check_paths: true
+  - pymdownx.tabbed:
+      alternate_style: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - sane_lists
+  - tables
+  - toc:
+      permalink: true
+  - attr_list
+  - md_in_html
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/deforay/acknak
+
+extra_css:
+  - https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@700&display=swap
+  - assets/stylesheets/site.css

@@ -5,3 +5,4 @@ dist.new/
 release/
 test-results/
 .DS_Store
+site/
