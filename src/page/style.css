@@ -232,6 +232,10 @@ dialog .heading { margin-bottom: 0.9rem; }
 .list li { display: flex; gap: 0.4rem; }
 .list button:not([aria-label]) { background: var(--tile); }
 .list li button:first-child { flex: 1; justify-content: start; min-width: 0; overflow: hidden; }
+#order .row { align-items: end; }
+#order-list { max-height: 40vh; margin-block: 0.7rem; }
+#order-list strong { min-width: 9rem; text-align: left; }
+#order-list span { overflow: hidden; text-overflow: ellipsis; }
 #run-list button { display: grid; justify-content: stretch; gap: 0; padding: 0.45rem 0.7rem; text-align: left; }
 #run-list strong, #run-list small { overflow: hidden; text-overflow: ellipsis; }
 #run-list [aria-current="true"] { outline: 3px solid var(--accent); }

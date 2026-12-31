@@ -6,7 +6,7 @@ const ANSWERS: Record<string, string> = { AA: 'accepted', CA: 'accepted', AE: 'e
 function frameStep(number: string, body: string): string {
   const found = /^[A-Z]\W/.test(body) ? explain(body, 0) : null;
   if (!found) return `${number} Next part of the message`;
-  const value = found.record === 'R' ? found.fields[3]?.value : found.record === 'O' ? found.fields[2]?.value : '';
+  const value = found.record === 'R' ? found.fields[3]?.value : found.record === 'O' || found.record === 'Q' ? found.fields[2]?.value : '';
   return `${number} ${found.recordName}${value ? ` ${value}` : ''}`;
 }
 

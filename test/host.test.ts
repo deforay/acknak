@@ -4,6 +4,7 @@ import * as net from 'node:net';
 import { afterEach, describe, it } from 'node:test';
 import { SimulatedHost } from '../src/core/host';
 import { SimulatedInstrument } from '../src/core/instrument';
+import { orderedIn, ordersFor, requestedIn, requestMessage } from '../src/core/orders';
 import { INSTRUMENT_TYPES, sampleMessage } from '../src/core/samples';
 import { stepOf } from '../src/core/steps';
 import { astmParts, hl7Parts, linesOf } from '../src/core/wire';
@@ -25,7 +26,7 @@ async function freePort(): Promise<number> {
 async function pair(protocol: Protocol, answer: HowToAnswer = 'normal', hostIsServer = true) {
   const port = await freePort();
   const host = new SimulatedHost({ reconnectMs: 20, lateMs: 120 });
-  const analyzer = new SimulatedInstrument({ answerMs: 400, reconnectMs: 20, pieceMs: 0, lateMs: 20 });
+  const analyzer = new SimulatedInstrument({ answerMs: 400, reconnectMs: 20, pieceMs: 0, settleMs: 20, againMs: 40 });
   closers.push(() => host.stop(), () => analyzer.stop());
   host.protocol = protocol;
   host.answer = answer;
@@ -181,5 +182,71 @@ describe('the steps in plain words', () => {
     assert.equal(step(`\x0b${HL7.replaceAll('\n', '\r')}\r\x1c\r`), 'Results, ID M1');
     assert.equal(step('\x0bMSH|^~\\&\rMSA|AR|M1\r\x1c\r'), 'AR Answer: refused');
     assert.equal(step('\x024R|1|half'), '');
+  });
+});
+
+describe('test orders', () => {
+  const request = (sampleId: string, count = 1) => astmParts(requestMessage(sampleId, count), { withChecksum: true });
+  /** A connected pair that keeps what the analyzer receives */
+  async function withOrders(answer: HowToAnswer = 'normal') {
+    const both = await pair('astm-checksum', answer);
+    both.analyzer.protocol = 'astm-checksum';
+    both.host.orders = [{ sampleId: 'S-1', tests: ['HIVVL', 'HBV'] }, { sampleId: 'S-2', tests: ['HCV'] }];
+    const orders: string[] = [];
+    const said: string[] = [];
+    both.analyzer.on('message', text => orders.push(text));
+    both.analyzer.on('log', ({ text }) => said.push(text));
+    const until = async (count: number) => { while (orders.length < count) await pause(5); };
+    return { ...both, orders, said, until };
+  }
+
+  it('answers the question for one sample, for a range and for all samples', async () => {
+    const { analyzer, orders, said, until } = await withOrders();
+    assert.equal((await analyzer.send(request('S-1'))).ok, true);
+    await until(1);
+    assert.deepEqual(orderedIn(orders[0]), [{ sampleId: 'S-1', tests: ['HIVVL', 'HBV'] }]);
+    assert.match(orders[0], /\nL\|1\|F$/);
+    assert.ok(said.includes('The analyzer received orders: S-1 (HIVVL, HBV).'));
+    await analyzer.send(request('S-1', 3), 'normal', true);
+    await until(2);
+    assert.deepEqual(orderedIn(orders[1]).map(({ sampleId }) => sampleId), ['S-1', 'S-2']);
+    await analyzer.send(astmParts('H|\\^&\nQ|1|ALL\nL|1', { withChecksum: true }), 'normal', true);
+    await until(3);
+    assert.equal(orderedIn(orders[2]).length, 2);
+  });
+
+  it('says that a sample has no order', async () => {
+    const { analyzer, orders, said, until } = await withOrders();
+    await analyzer.send(request('S-9'));
+    await until(1);
+    assert.deepEqual(orderedIn(orders[0]), []);
+    assert.ok(said.includes('The LIS has no order for this sample.'));
+  });
+
+  it('sends orders without a question, and still receives results after it', async () => {
+    const { host, analyzer, orders, received, until } = await withOrders();
+    assert.deepEqual(await host.sendOrders(), { ok: true, text: 'The analyzer accepted all parts of the message.' });
+    await until(1);
+    assert.equal(orderedIn(orders[0]).length, 2);
+    assert.equal((await analyzer.send(partsOf('astm-checksum'))).ok, true);
+    await pause(15);
+    assert.deepEqual(received, [ASTM]);
+  });
+
+  it('lets the analyzer go first when both send at the same moment', async () => {
+    const { host, analyzer, orders, received, until } = await withOrders();
+    const outcomes = await Promise.all([host.sendOrders(), analyzer.send(partsOf('astm-checksum'))]);
+    assert.deepEqual(outcomes.map(({ ok }) => ok), [true, true]);
+    await until(1);
+    assert.deepEqual(received, [ASTM]);
+    assert.equal(orders.length, 1);
+  });
+
+  it('finds the sample ID where different instruments write it', () => {
+    const orders = [{ sampleId: 'S-1', tests: ['A'] }];
+    for (const [header, field] of [['H|\\^&', '^S-1'], ['H|\\^&', 'S-1'], ['H|\\^&', 'PAT^S-1^3^12'], ['H|\\^&', '^^S-1^1^2'], ['H|@^\\', 'X@^S-1']]) {
+      assert.deepEqual(ordersFor(orders, requestedIn(`${header}|||x\nQ|1|${field}||^^^ALL`)!), orders, field);
+    }
+    assert.equal(requestedIn(ASTM), null);
   });
 });

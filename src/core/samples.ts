@@ -1,4 +1,5 @@
 import type { Protocol } from '../shared';
+import { stampOf } from './wire';
 
 /**
  * Sample messages of real instrument types. The layout is that of the
@@ -201,12 +202,9 @@ export function sampleIdAfter(first: string, steps: number): string {
 export function sampleMessage(typeId: string, protocol: Protocol, request: SampleRequest): string {
   const type = INSTRUMENT_TYPES.find(({ id }) => id === typeId);
   if (!type) throw new Error('Unknown instrument type');
-  const two = (value: number) => String(value).padStart(2, '0');
-  const { time } = request;
-  const stamp = `${time.getFullYear()}${two(time.getMonth() + 1)}${two(time.getDate())}${two(time.getHours())}${two(time.getMinutes())}${two(time.getSeconds())}`;
   const count = Math.max(1, Math.min(200, Math.trunc(request.count) || 1));
   const samples = Array.from({ length: count }, (_, index) => ({
     id: sampleIdAfter(request.sampleId, index), result: request.result, test: request.test, index
   }));
-  return type.build(samples, stamp, protocol).join('\n');
+  return type.build(samples, stampOf(request.time), protocol).join('\n');
 }

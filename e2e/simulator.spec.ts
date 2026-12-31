@@ -388,3 +388,35 @@ test('explains a whole message on its own screen, without a connection', async (
   await page.getByRole('radio', { name: 'Connections' }).check();
   await expect(message()).toHaveValue(/SIM-0001/);
 });
+
+test('a host gives the test orders that an analyzer asks for, and keeps them after a restart', async () => {
+  await page.getByRole('button', { name: 'Try an Example' }).click();
+  await expect(page.locator('.device.connected')).toHaveCount(2);
+  await device('Test LIS').getByRole('button', { name: 'Test LIS', exact: true }).click();
+  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await page.getByLabel('Sample ID', { exact: true }).fill('S-77');
+  await page.getByLabel('Test codes').fill('HIVVL, HBV');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Test orders' }).getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await device('Abbott m2000').getByRole('button', { name: 'Abbott m2000', exact: true }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('radio', { name: 'Asks for Orders' }).check();
+  await expect(page.getByLabel('Result', { exact: true })).toBeHidden();
+  await page.getByLabel('First sample ID').fill('S-77');
+  await page.getByRole('button', { name: 'Create Message' }).click();
+  await expect(message()).toHaveValue(/Q\|1\|\^S-77\|/);
+  await expect(page.locator('#problems li')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(conversation()).toContainText('The analyzer received orders: S-77 (HIVVL, HBV).');
+  // The question stays on the screen, ready to send again
+  await expect(message()).toHaveValue(/Q\|1\|\^S-77\|/);
+
+  await app.close();
+  await open();
+  await device('Test LIS').getByRole('button', { name: 'Test LIS', exact: true }).click();
+  await page.getByRole('button', { name: 'Orders', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Test orders' })).toContainText('S-77');
+  await expect(page.getByRole('button', { name: 'Send Orders' })).toBeDisabled();
+});

@@ -12,6 +12,8 @@ export interface AddressCheck { problem?: string; warning?: string }
 export type Theme = 'light' | 'dark' | 'system';
 /** `step` says in plain words what was sent or received. */
 export interface LogEntry { at: number; kind: 'sent' | 'received' | 'info' | 'ok' | 'problem'; text: string; step?: string }
+/** The tests that a host wants for one sample. */
+export interface Order { sampleId: string; tests: string[] }
 export interface SendOutcome { ok: boolean; text: string }
 
 /** One connection as it is saved, with the message that is open for it. A host has no type and no message. */
@@ -24,6 +26,8 @@ export interface InstrumentSettings extends Address {
   answer: HowToAnswer;
   message: string;
   exact: boolean;
+  /** Of a host: what it answers when an analyzer asks for the tests of a sample */
+  orders: Order[];
 }
 
 /** One part of a value, such as the code in `HIV^HIV load`. */
@@ -71,6 +75,10 @@ export interface SimulatorApi {
   stop(id: string): Promise<void>;
   send(id: string, text: string, exact: boolean, how: HowToSend): Promise<SendOutcome>;
   sample(type: string, protocol: Protocol, request: { sampleId: string; count: number; test: string; result: string; time: number }): Promise<string>;
+  /** The message of an analyzer that asks for test orders. */
+  request(sampleId: string, count: number): Promise<string>;
+  /** A host sends all its orders, although the analyzer did not ask. */
+  sendOrders(id: string): Promise<SendOutcome>;
   check(text: string, protocol: Protocol): Promise<{ problems: string[]; framed: boolean }>;
   explain(text: string, place: number): Promise<Explanation | null>;
   explainAll(text: string): Promise<Explanation[]>;

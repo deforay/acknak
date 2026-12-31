@@ -12,8 +12,8 @@ export class Store {
     try {
       const { instruments, messages, theme } = JSON.parse(readFileSync(file, 'utf8'));
       if (Array.isArray(instruments)) {
-        // Version 0.1 had analyzers only
-        this.saved.instruments = instruments.map(saved => ({ ...saved, role: saved.role ?? 'analyzer', answer: saved.answer ?? 'normal' }));
+        // Version 0.1 had analyzers only, and orders came with 0.5
+        this.saved.instruments = instruments.map(saved => ({ ...saved, role: saved.role ?? 'analyzer', answer: saved.answer ?? 'normal', orders: saved.orders ?? [] }));
       }
       if (Array.isArray(messages)) this.saved.messages = messages;
       if (['light', 'dark', 'system'].includes(theme)) this.saved.theme = theme;

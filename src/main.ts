@@ -7,6 +7,7 @@ import { SimulatedHost } from './core/host';
 import { SimulatedInstrument } from './core/instrument';
 import { explain, explainAll } from './core/fields';
 import { problemsIn, withoutPersonalData } from './core/message';
+import { requestMessage } from './core/orders';
 import { INSTRUMENT_TYPES, sampleMessage } from './core/samples';
 import { astmParts, exactParts, hl7Parts, isFramed, visible, withoutFrames } from './core/wire';
 import type { HowToSend, InstrumentSettings, Protocol, Run, SavedMessage, StartData, Theme, Update } from './shared';
@@ -41,7 +42,7 @@ function settingsOf(id: string): InstrumentSettings {
 }
 
 /** The running connection, made new when the role changed. */
-function connectionOf({ id, role, protocol, answer }: InstrumentSettings): SimulatedInstrument | SimulatedHost {
+function connectionOf({ id, role, protocol, answer, orders }: InstrumentSettings): SimulatedInstrument | SimulatedHost {
   let found = running.get(id);
   if (found && found instanceof SimulatedHost !== (role === 'host')) {
     found.stop();
@@ -49,15 +50,17 @@ function connectionOf({ id, role, protocol, answer }: InstrumentSettings): Simul
   }
   if (!found) {
     found = role === 'host' ? new SimulatedHost() : new SimulatedInstrument();
-    found.on('message', message => tell({ id, message }));
+    // The screen of an analyzer holds the message to send
+    if (role === 'host') found.on('message', message => tell({ id, message }));
     found.on('state', state => tell({ id, state }));
     found.on('sending', sending => tell({ id, sending }));
     found.on('log', log => tell({ id, log }));
     running.set(id, found);
   }
+  found.protocol = protocol;
   if (found instanceof SimulatedHost) {
-    found.protocol = protocol;
     found.answer = answer;
+    found.orders = orders;
   }
   return found;
 }
@@ -119,6 +122,11 @@ function answerPage(): void {
     return connection instanceof SimulatedInstrument ? connection.send(partsOf(settingsOf(id), text, exact), how) : { ok: false, text: 'A host does not send messages.' };
   });
   answer('sample', (type: string, protocol: Protocol, request) => sampleMessage(type, protocol, { ...request, time: new Date(request.time) }));
+  answer('request', (sampleId: string, count: number) => requestMessage(sampleId, count));
+  answer('send-orders', (id: string) => {
+    const connection = connectionOf(settingsOf(id));
+    return connection instanceof SimulatedHost ? connection.sendOrders() : { ok: false, text: 'Only a host sends orders.' };
+  });
   answer('check', (text: string, protocol: Protocol) => ({ problems: problemsIn(text, protocol), framed: isFramed(text) }));
   answer('explain', (text: string, place: number) => explain(text, place));
   answer('explain-all', (text: string) => explainAll(text));

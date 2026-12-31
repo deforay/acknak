@@ -58,7 +58,9 @@ const MEANINGS: Record<string, Record<string, string>> = {
   'O.26': { F: 'final results', P: 'preliminary results', C: 'correction of results sent before', X: 'the test could not be done', O: 'order', Q: 'answer to a query' },
   'R.7': { L: 'below normal', H: 'above normal', LL: 'below panic normal', HH: 'above panic normal', '<': 'below the range', '>': 'above the range', N: 'normal', A: 'abnormal' },
   'R.9': { F: 'final', P: 'preliminary', C: 'corrected', X: 'the test could not be done', V: 'verified by an operator', R: 'sent before', I: 'not ready yet', S: 'partial' },
-  'L.3': { N: 'normal end', T: 'stopped by the sender', E: 'error', Q: 'error in the last request', F: 'last request is done' }
+  'L.3': { N: 'normal end', T: 'stopped by the sender', E: 'error', Q: 'error in the last request', F: 'last request is done', I: 'nothing found for the last request' },
+  'O.12': { A: 'add these tests', N: 'new order', C: 'cancel the order', Q: 'control sample' },
+  'Q.13': { O: 'asks for orders', A: 'cancels the last request', F: 'asks for final results' }
 };
 
 /**

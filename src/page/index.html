@@ -50,6 +50,7 @@
       <div class="heading">
         <h2 id="message-title">Message</h2>
         <select id="received" aria-label="Received messages"></select>
+        <button id="orders" type="button" title="The tests that this host wants for each sample"><i class="ph ph-clipboard-text" aria-hidden="true"></i> <span>Orders</span></button>
         <button id="create" type="button"><i class="ph ph-magic-wand" aria-hidden="true"></i> <span>Create</span></button>
         <button id="open" type="button"><i class="ph ph-folder-open" aria-hidden="true"></i> <span>Open</span></button>
         <button type="button" popovertarget="message-menu" aria-label="More" title="More"><i class="ph ph-dots-three" aria-hidden="true"></i></button>
@@ -184,15 +185,41 @@
   <dialog id="creating">
     <form method="dialog" id="sample">
       <h2>Create Message</h2>
+      <fieldset id="kind-field">
+        <legend>The analyzer</legend>
+        <div class="switch-group words wide">
+          <label><input type="radio" name="kind" value="results" checked><span><i class="ph ph-flask" aria-hidden="true"></i> Sends Results</span></label>
+          <label><input type="radio" name="kind" value="request"><span><i class="ph ph-question" aria-hidden="true"></i> Asks for Orders</span></label>
+        </div>
+      </fieldset>
+      <p id="kind-help" class="help" hidden>The analyzer asks the LIS which tests to do for these samples.</p>
       <label id="test-field">Test <select id="test"></select></label>
-      <label>Result <input id="result" list="results" required maxlength="60"><datalist id="results"></datalist></label>
+      <label id="result-field">Result <input id="result" list="results" required maxlength="60"><datalist id="results"></datalist></label>
       <div class="row">
         <label>First sample ID <input id="sample-id" required maxlength="40"></label>
         <label class="short">Samples <input id="count" type="number" min="1" max="200" value="1" required></label>
       </div>
-      <label>Test time (empty: now) <input id="time" type="datetime-local" step="1"></label>
+      <label id="time-field">Test time (empty: now) <input id="time" type="datetime-local" step="1"></label>
       <div class="buttons"><span></span><button type="button" id="create-cancel">Cancel</button><button type="submit" class="action">Create Message</button></div>
     </form>
+  </dialog>
+
+  <dialog id="ordering">
+    <div class="heading">
+      <h2>Test Orders</h2>
+      <button id="close-orders" type="button">Close</button>
+    </div>
+    <p class="help">When an analyzer asks which tests to do for a sample, the host answers from this list. You can also send all orders now, without a question.</p>
+    <form id="order">
+      <div class="row">
+        <label>Sample ID <input id="order-sample" required maxlength="40" pattern="[^\|\^\\&amp;]*[^\|\^\\&amp;\s][^\|\^\\&amp;]*" title="Do not use the characters | ^ \ &amp;" spellcheck="false"></label>
+        <label>Test codes <input id="order-tests" required maxlength="200" pattern="[^\|\^\\&amp;]*[^\|\^\\&amp;,\s][^\|\^\\&amp;]*" title="Put a comma between two codes. Do not use the characters | ^ \ &amp;" placeholder="HIVVL, HBV" spellcheck="false"></label>
+        <button type="submit">Add</button>
+      </div>
+    </form>
+    <p id="no-orders" class="help">No orders yet. The host answers that it has no order.</p>
+    <ul id="order-list" class="list" aria-label="Test orders"></ul>
+    <div class="buttons"><span></span><button id="send-orders" type="button" class="action"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> <span>Send Orders</span></button></div>
   </dialog>
 
   <dialog id="messages">

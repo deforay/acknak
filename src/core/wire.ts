@@ -29,6 +29,11 @@ export function linesOf(text: string): string[] {
   return text.split(/\r\n|\r|\n/).map(line => line.trimStart()).filter(line => line.trim() !== '');
 }
 
+/** A time as both protocols write it: 20260131235959. */
+export function stampOf(time: Date): string {
+  return [time.getFullYear(), time.getMonth() + 1, time.getDate(), time.getHours(), time.getMinutes(), time.getSeconds()].map(part => String(part).padStart(2, '0')).join('');
+}
+
 /** The sum of all bytes after STX up to and including ETX or ETB, as two hex digits. */
 export function checksum(bytes: Buffer): string {
   return (bytes.reduce((sum, byte) => sum + byte, 0) & 0xff).toString(16).toUpperCase().padStart(2, '0');

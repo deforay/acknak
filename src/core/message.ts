@@ -29,7 +29,9 @@ export function problemsIn(text: string, protocol: Protocol): string[] {
   if (!/^L\|/.test(lines.at(-1)!)) problems.push('An ASTM message ends with an L record.');
   const orders = lines.filter(line => line.startsWith('O|'));
   if (orders.length && orders.some(line => !line.split('|')[2]?.replace(/\^/g, ''))) problems.push('An O record has no sample ID.');
-  if (!lines.some(line => line.startsWith('R|'))) problems.push('The message has no result (R record).');
+  // A question for orders, and the orders themselves, have no results
+  const isOrder = lines.some(line => line.startsWith('Q|')) || orders.some(line => /^[OQ]$/.test(line.split('|')[25] ?? ''));
+  if (!isOrder && !lines.some(line => line.startsWith('R|'))) problems.push('The message has no result (R record).');
   const strange = lines.find(line => !/^[A-Z]\|/.test(line));
   if (strange) problems.push(`This line does not look like an ASTM record: ${strange.slice(0, 40)}`);
   return problems;
@@ -56,6 +58,7 @@ export function withoutPersonalData(text: string): string {
       case 'SPM': madeUp(fields[2] ?? ''); madeUp(fields[3] ?? ''); break;
       case 'SAC': madeUp(fields[3] ?? ''); break;
       case 'O': madeUp(fields[2] ?? ''); madeUp(fields[3] ?? ''); clear(10, 16); break;
+      case 'Q': [fields[2], fields[3]].forEach(field => field?.split(/[\\@^]/).filter(part => part.toUpperCase() !== 'ALL').forEach(madeUp)); clear(8, 9); break;
       case 'P': case 'PID': from(2); break;
       case 'NK1': case 'PD1': case 'PV1': case 'PV2': case 'GT1': case 'IN1': from(1); break;
       case 'OBR': clear(10, 16, 28, 32, 33, 34, 35); break;
@@ -73,7 +76,7 @@ export function withoutPersonalData(text: string): string {
   const anyId = new RegExp(`(?<![A-Za-z0-9])(?:${ids.map(id => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![A-Za-z0-9])`, 'g');
   return cleaned.split('\n').map(line => line.split('|').map((field, index) => {
     // Short numbers are also positions and counts. Change those only where the ID stands.
-    const holdsId = /^(SPM|SAC|O)\|/.test(line) && (index === 2 || index === 3);
+    const holdsId = /^(SPM|SAC|O|Q)\|/.test(line) && (index === 2 || index === 3);
     return field.replace(anyId, id => holdsId || (index > 1 && id.length > 4) ? replacements.get(id)! : id);
   }).join('|')).join('\n');
 }

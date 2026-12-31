@@ -14,6 +14,8 @@ const api: SimulatorApi = {
   stop: ask('stop'),
   send: ask('send'),
   sample: ask('sample'),
+  request: ask('request'),
+  sendOrders: ask('send-orders'),
   check: ask('check'),
   explain: ask('explain'),
   explainAll: ask('explain-all'),

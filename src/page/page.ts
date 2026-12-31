@@ -1,4 +1,4 @@
-import type { ConnectionState, HowToAnswer, HowToSend, InstrumentSettings, LogEntry, Protocol, Role, Run, SavedMessage, Theme, TypeInfo } from '../shared';
+import type { ConnectionState, HowToAnswer, HowToSend, InstrumentSettings, LogEntry, Order, Protocol, Role, Run, SavedMessage, Theme, TypeInfo } from '../shared';
 import { byId, element, fieldRow, icon, problemLine } from './dom.js';
 import { openReader } from './reader.js';
 import { MessageScreen } from './screen.js';
@@ -110,6 +110,7 @@ function showState(id: string): void {
   }
   showAllButtons();
   if (id !== selected?.id) return;
+  if (ordering.open) showOrders();
   const busy = sending.has(id);
   byId('bench').classList.toggle('sending', busy);
   const send = byId<HTMLButtonElement>('send');
@@ -132,6 +133,7 @@ function select(instrument: InstrumentSettings | undefined): void {
   byId('message-title').textContent = host ? 'Received' : 'Message';
   for (const id of ['create', 'open', 'clean', 'how', 'send']) byId(id).hidden = host;
   for (const id of ['received', 'answer']) byId(id).hidden = !host;
+  byId('orders').hidden = !host || instrument.protocol === 'hl7';
   text.readOnly = host;
   text.placeholder = host ? 'Waiting for a message from an analyzer.' : 'Select Create to make a message, or type or paste your own message here.';
   byId('checksum').hidden = instrument.protocol === 'hl7';
@@ -541,7 +543,7 @@ settings.querySelector('form')!.addEventListener('submit', async event => {
     host: byId('set-host').value.trim(),
     port: Number(byId('set-port').value)
   };
-  const instrument = edited ?? { id: crypto.randomUUID(), message: '', exact: false, answer: 'normal' as const, ...changes };
+  const instrument = edited ?? { id: crypto.randomUUID(), message: '', exact: false, answer: 'normal' as const, orders: [], ...changes };
   const { problem, warning = '' } = await simulator.checkAddress({ ...instrument, ...changes });
   // A warning is shown one time. The second click on Save accepts it.
   const accepted = warning && byId('set-problem').textContent === warning;
@@ -575,11 +577,11 @@ byId('remove').addEventListener('click', async () => {
 });
 /** One analyzer and one host that talk to each other. */
 byId('example').addEventListener('click', async () => {
-  const common = { protocol: 'astm-checksum' as const, host: '127.0.0.1', port: await simulator.freePort(nextPort()), message: '', exact: false, answer: 'normal' as const };
+  const common = { protocol: 'astm-checksum' as const, host: '127.0.0.1', port: await simulator.freePort(nextPort()), message: '', exact: false, answer: 'normal' as const, orders: [] };
   const type = types.find(({ id }) => id === 'abbott-m2000')!;
   instruments.push(
     { id: crypto.randomUUID(), role: 'analyzer', name: type.name, type: type.id, mode: 'client', ...common },
-    { id: crypto.randomUUID(), role: 'host', name: HOST_NAME, type: 'other', mode: 'server', ...common }
+    { id: crypto.randomUUID(), role: 'host', name: HOST_NAME, type: 'other', mode: 'server', ...common, orders: [{ sampleId: 'SIM-0001', tests: ['HIV0.6ml'] }] }
   );
   showDevices();
   select(instruments[0]);
@@ -645,9 +647,27 @@ byId('open').addEventListener('click', () => { showMessages(); saved.showModal()
 byId('close-messages').addEventListener('click', () => saved.close());
 
 const creating = byId<HTMLDialogElement>('creating');
-byId('create').addEventListener('click', () => creating.showModal());
+function showKind(): void {
+  const asks = chosen('kind') === 'request';
+  byId('kind-help').hidden = !asks;
+  byId('test-field').hidden = asks || typeOf(selected!.type).tests.length < 2;
+  byId('result-field').hidden = byId('time-field').hidden = asks;
+  // An empty field that is hidden must not stop the form
+  byId<HTMLInputElement>('result').disabled = asks;
+}
+document.querySelectorAll('input[name=kind]').forEach(field => field.addEventListener('change', showKind));
+byId('create').addEventListener('click', () => {
+  // AckNak exchanges orders with ASTM only
+  byId('kind-field').hidden = selected!.protocol === 'hl7';
+  if (selected!.protocol === 'hl7') choose('kind', 'results');
+  showKind();
+  creating.showModal();
+});
 byId('create-cancel').addEventListener('click', () => creating.close());
-byId('sample').addEventListener('submit', () => void createMessage());
+byId('sample').addEventListener('submit', async () => {
+  if (chosen('kind') === 'request') setMessage(await simulator.request(byId('sample-id').value.trim(), Number(byId('count').value)));
+  else await createMessage();
+});
 byId<HTMLSelectElement>('test').addEventListener('change', showResults);
 // The whole list of results opens again, not only the ones that match the field
 byId('result').addEventListener('focus', event => (event.target as HTMLInputElement).select());
@@ -696,6 +716,57 @@ byId('save').addEventListener('click', async () => {
   messages = [...messages.filter(message => message.name !== name), { name, ...kept }]
     .sort((one, other) => one.name.localeCompare(other.name));
   await simulator.saveMessages(messages);
+});
+
+// ---- Test orders of a host ----
+
+const ordering = byId<HTMLDialogElement>('ordering');
+function showOrders(): void {
+  const { id, orders } = selected!;
+  byId('no-orders').hidden = orders.length > 0;
+  byId<HTMLButtonElement>('send-orders').disabled = orders.length === 0 || stateOf(id) !== 'connected';
+  byId('send-orders').title = stateOf(id) === 'connected' ? '' : 'Wait until an analyzer is connected';
+  byId('order-list').replaceChildren(...orders.map(order => {
+    const line = element('li');
+    const edit = element('button');
+    edit.type = 'button';
+    edit.title = 'Change this order';
+    edit.append(element('strong', '', order.sampleId), element('span', '', order.tests.join(', ')));
+    edit.addEventListener('click', () => {
+      byId('order-sample').value = order.sampleId;
+      byId('order-tests').value = order.tests.join(', ');
+      byId('order-tests').focus();
+    });
+    const remove = element('button');
+    remove.type = 'button';
+    remove.ariaLabel = `Delete the order for ${order.sampleId}`;
+    remove.append(icon('trash'));
+    remove.addEventListener('click', () => changeOrders(orders.filter(other => other !== order)));
+    line.append(edit, remove);
+    return line;
+  }));
+}
+function changeOrders(orders: Order[]): void {
+  selected!.orders = orders;
+  void saveInstruments();
+  showOrders();
+}
+byId('orders').addEventListener('click', () => { showOrders(); ordering.showModal(); });
+byId('close-orders').addEventListener('click', () => ordering.close());
+byId('order').addEventListener('submit', event => {
+  event.preventDefault();
+  const sampleId = byId('order-sample').value.trim();
+  const tests = [...new Set(byId('order-tests').value.split(',').map(test => test.trim()).filter(Boolean))];
+  const { orders } = selected!;
+  const order = { sampleId, tests };
+  // The same sample again changes its order
+  changeOrders(orders.some(other => other.sampleId === sampleId) ? orders.map(other => other.sampleId === sampleId ? order : other) : [...orders, order]);
+  byId('order-sample').value = '';
+  byId('order-sample').focus();
+});
+byId('send-orders').addEventListener('click', () => {
+  ordering.close();
+  void simulator.sendOrders(selected!.id);
 });
 
 // ---- Buttons ----
