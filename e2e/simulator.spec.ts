@@ -302,6 +302,8 @@ test('makes one sound when a connection starts, and none when the sound is off',
     OscillatorNode.prototype.start = function (when) { (window as any).sounds++; start.call(this, when); };
   });
   const sounds = () => page.evaluate(() => (window as any).sounds);
+  // As on a slow computer: the clock goes one second forward at each look
+  await page.evaluate(() => { let late = 0; const now = performance.now.bind(performance); performance.now = () => now() + 1000 * ++late; });
   await page.getByRole('button', { name: 'Try an Example' }).click();
   await expect(page.locator('.device.connected')).toHaveCount(2);
   expect(await sounds()).toBe(1);

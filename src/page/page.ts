@@ -354,7 +354,7 @@ simulator.onUpdates(updates => {
   const changed = new Set<string>();
   for (const update of updates) {
     if ('state' in update) {
-      if (update.state === 'connected') ping();
+      if (update.state === 'connected' && !otherEndIsConnected(update.id)) ping();
       states.set(update.id, update.state);
       changed.add(update.id);
     } else if ('sending' in update) {
@@ -713,9 +713,14 @@ byId('send-all').addEventListener('click', () => instruments
 let sound = localStorage.getItem('sound') !== 'off';
 let audio: AudioContext | undefined;
 let lastPing = -Infinity;
-/** A short, soft tone. Both ends of a connection, or many connections at once, make one sound. */
+/** When AckNak is both ends of a connection, the first end made the sound already. */
+function otherEndIsConnected(id: string): boolean {
+  const port = instruments.find(instrument => instrument.id === id)?.port;
+  return instruments.some(other => other.id !== id && other.port === port && stateOf(other.id) === 'connected');
+}
+/** A short, soft tone. Many connections at once make one sound. */
 function ping(): void {
-  if (!sound || performance.now() - lastPing < 1000) return;
+  if (!sound || performance.now() - lastPing < 400) return;
   lastPing = performance.now();
   audio ??= new AudioContext();
   void audio.resume();
