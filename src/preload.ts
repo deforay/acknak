@@ -1,0 +1,27 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { SimulatorApi } from './shared';
+
+const ask = (action: string) => (...values: unknown[]) => ipcRenderer.invoke(action, ...values);
+
+const api: SimulatorApi = {
+  load: ask('load'),
+  saveInstruments: ask('save-instruments'),
+  saveMessages: ask('save-messages'),
+  start: ask('start'),
+  stop: ask('stop'),
+  send: ask('send'),
+  sample: ask('sample'),
+  check: ask('check'),
+  explain: ask('explain'),
+  readable: ask('readable'),
+  withoutPersonalData: ask('without-personal-data'),
+  openFile: ask('open-file'),
+  copy: ask('copy'),
+  runs: ask('runs'),
+  openRun: ask('open-run'),
+  saveRun: ask('save-run'),
+  removeRun: ask('remove-run'),
+  showRunFolder: ask('show-run-folder'),
+  onUpdates: listener => { ipcRenderer.on('updates', (_event, updates) => listener(updates)); }
+};
+contextBridge.exposeInMainWorld('simulator', api);

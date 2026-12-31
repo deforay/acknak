@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'">
+  <title>AckNak</title>
+  <link rel="stylesheet" href="icons/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <h1><svg class="mark" viewBox="80 80 864 864" aria-hidden="true"><rect x="80" y="80" width="864" height="864" rx="200" fill="#221d3a"/><path d="M352 272V752" stroke="#fff" stroke-width="104" stroke-linecap="round"/><path d="M500 500L624 300L748 500" fill="none" stroke="#ffc53d" stroke-width="104" stroke-linecap="round" stroke-linejoin="round"/></svg> <span>AckNak <small>ASTM and HL7 simulator</small></span></h1>
+    <div class="all">
+      <button id="start-all" type="button" disabled><i class="ph ph-play" aria-hidden="true"></i> Start All</button>
+      <button id="stop-all" type="button" disabled><i class="ph ph-stop" aria-hidden="true"></i> Stop All</button>
+      <button id="send-all" type="button" disabled title="Each connected instrument sends the message that is open for it"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> Send All</button>
+    </div>
+    <nav id="instruments" aria-label="Instruments"></nav>
+    <button id="add" type="button" class="add"><i class="ph ph-plus" aria-hidden="true"></i> Add Instrument</button>
+  </aside>
+
+  <main id="empty" hidden>
+    <i class="ph ph-flask big" aria-hidden="true"></i>
+    <h2>No Instruments Yet</h2>
+    <p>Add an instrument. It sends test results to your LIS or interface program, as a real one does.</p>
+    <button id="add-first" type="button" class="primary"><i class="ph ph-plus" aria-hidden="true"></i> Add Instrument</button>
+  </main>
+
+  <main id="instrument" hidden>
+    <header>
+      <div class="title">
+        <h2 id="name"></h2>
+        <p id="address"></p>
+      </div>
+      <div id="wire" class="wire" role="img">
+        <span class="end"><i class="ph ph-flask" aria-hidden="true"></i></span>
+        <span class="line"><span class="travel out"></span><span class="travel in"></span></span>
+        <span class="end"><i class="ph ph-desktop" aria-hidden="true"></i></span>
+        <strong id="state" aria-live="polite"></strong>
+      </div>
+      <button id="toggle" type="button"></button>
+      <button id="edit" type="button"><i class="ph ph-gear-six" aria-hidden="true"></i> Settings</button>
+    </header>
+
+    <section class="message">
+      <div class="heading">
+        <h3>Message</h3>
+        <button id="open-file" type="button" class="quiet"><i class="ph ph-folder-open" aria-hidden="true"></i> Open File</button>
+        <button id="clean" type="button" class="quiet" title="Replaces sample IDs, and removes names of patients and operators"><i class="ph ph-user-minus" aria-hidden="true"></i> Remove Patient Data</button>
+      </div>
+      <form id="sample" class="sample">
+        <label class="wide" id="test-field">Test <select id="test"></select></label>
+        <label>Result <input id="result" list="results" required maxlength="60"><datalist id="results"></datalist></label>
+        <label>First sample ID <input id="sample-id" required maxlength="40"></label>
+        <label class="short">Samples <input id="count" type="number" min="1" max="200" value="1" required></label>
+        <label class="time">Test time (empty: now) <input id="time" type="datetime-local" step="1"></label>
+        <button type="submit"><i class="ph ph-magic-wand" aria-hidden="true"></i> Create Message</button>
+      </form>
+      <textarea id="text" spellcheck="false" aria-label="Message" placeholder="Create a message above, or type or paste your own message here."></textarea>
+      <div id="field" class="field">
+        <p id="field-text"></p>
+        <button id="field-more" type="button" class="quiet" aria-expanded="false" aria-controls="field-list">All Fields <i class="ph ph-caret-down" aria-hidden="true"></i></button>
+        <ol id="field-list" hidden></ol>
+      </div>
+      <ul id="problems" aria-live="polite"></ul>
+      <label class="check" id="exact-field"><input id="exact" type="checkbox"> Send exactly as it is
+        <small>Without this, the simulator makes new frames and checksums.</small></label>
+      <div class="saved">
+        <select id="saved" aria-label="Saved messages"></select>
+        <button id="save" type="button" class="quiet"><i class="ph ph-floppy-disk" aria-hidden="true"></i> Save Message</button>
+        <button id="forget" type="button" class="quiet"><i class="ph ph-trash" aria-hidden="true"></i> Delete</button>
+      </div>
+      <div class="send">
+        <label id="checksum-field">Checksum
+          <select id="checksum">
+            <option value="astm-checksum">With</option>
+            <option value="astm-nonchecksum">Without</option>
+          </select>
+        </label>
+        <label>How to send
+          <select id="how">
+            <option value="normal">Normal</option>
+            <option value="pieces">In small pieces, slowly</option>
+            <option value="twice">Two times</option>
+            <option value="checksum">With one wrong checksum, then correct</option>
+            <option value="stop">Close the connection in the middle</option>
+          </select>
+        </label>
+        <button id="send" type="button" class="primary"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> <span>Send</span></button>
+      </div>
+    </section>
+
+    <section class="log">
+      <div class="heading">
+        <h3>Conversation</h3>
+        <button id="codes" type="button" class="quiet" aria-pressed="true" title="Shows or hides control characters, frame numbers and checksums"><i class="ph ph-paragraph" aria-hidden="true"></i> Control Characters</button>
+        <button id="copy" type="button" class="quiet"><i class="ph ph-copy" aria-hidden="true"></i> <span>Copy</span></button>
+        <button id="clear" type="button" class="quiet"><i class="ph ph-broom" aria-hidden="true"></i> Clear</button>
+      </div>
+      <ol id="entries" class="entries" tabindex="0" aria-label="Conversation"></ol>
+      <div class="foot">
+        <button id="save-run" type="button" class="quiet"><i class="ph ph-floppy-disk" aria-hidden="true"></i> Save Run</button>
+        <button id="open-runs" type="button" class="quiet"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> Saved Runs</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h2 id="settings-title"></h2>
+      <label>Name <input id="set-name" required maxlength="60"></label>
+      <label>Instrument type <select id="set-type"></select></label>
+      <label>Protocol <select id="set-protocol"></select></label>
+      <label>Connection
+        <select id="set-mode">
+          <option value="client">The simulator connects to the LIS (LIS side: TCP server)</option>
+          <option value="server">The LIS connects to the simulator (LIS side: TCP client)</option>
+        </select>
+      </label>
+      <div class="row">
+        <label><span id="host-label"></span> <input id="set-host" required maxlength="100" pattern="[A-Za-z0-9.:\-]+"></label>
+        <label class="short">Port <input id="set-port" type="number" min="1" max="65535" required></label>
+      </div>
+      <p id="set-help" class="help"></p>
+      <div class="buttons">
+        <button id="remove" type="button" class="danger"><i class="ph ph-trash" aria-hidden="true"></i> Delete Instrument</button>
+        <span></span>
+        <button type="button" id="cancel">Cancel</button>
+        <button type="submit" class="primary" id="set-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="runs" class="large">
+    <div class="heading">
+      <h2>Saved Runs</h2>
+      <button id="run-folder" type="button" class="quiet"><i class="ph ph-folder-open" aria-hidden="true"></i> Show Files</button>
+      <button id="close-runs" type="button">Close</button>
+    </div>
+    <p id="no-runs" class="help">No saved runs yet. Send a message, then select Save Run below the conversation.</p>
+    <div id="run-view" class="runs">
+      <div id="run-list" class="run-list" role="group" aria-label="Saved runs"></div>
+      <section class="log">
+        <ol id="run-entries" class="entries" tabindex="0" aria-label="Conversation of the saved run"></ol>
+        <div class="foot">
+          <button id="copy-run" type="button" class="quiet"><i class="ph ph-copy" aria-hidden="true"></i> <span>Copy</span></button>
+          <button id="use-run" type="button" class="quiet"><i class="ph ph-arrow-u-up-left" aria-hidden="true"></i> Use This Message</button>
+          <button id="remove-run" type="button" class="quiet"><i class="ph ph-trash" aria-hidden="true"></i> Delete</button>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="ask">
+    <form method="dialog">
+      <h2 id="ask-title"></h2>
+      <p id="ask-text"></p>
+      <label id="ask-field">Name <input id="ask-name" maxlength="60"></label>
+      <div class="buttons"><span></span><button type="button" id="ask-cancel">Cancel</button><button type="submit" class="primary" id="ask-ok"></button></div>
+    </form>
+  </dialog>
+  <script type="module" src="page.js"></script>
+</body>
+</html>
