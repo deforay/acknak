@@ -11,23 +11,28 @@
 </head>
 <body>
   <header>
-    <h1><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16"/><path class="hat" d="M11.5 12L16 5l4.5 7"/></svg> AckNak <small id="version"></small></h1>
+    <h1><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16"/><path class="hat" d="M11.5 12L16 5l4.5 7"/></svg> AckNak</h1>
     <fieldset class="switch-group words views" aria-label="View">
       <label title="Connections"><input type="radio" name="view" value="connections" aria-label="Connections" checked><span><i class="ph ph-plugs-connected" aria-hidden="true"></i> <span>Connections</span></span></label>
       <label title="Read a Message: explains a message without a connection"><input type="radio" name="view" value="reader" aria-label="Read a Message"><span><i class="ph ph-list-magnifying-glass" aria-hidden="true"></i> <span>Read a Message</span></span></label>
     </fieldset>
+    <button id="start-all" type="button" hidden><i class="ph ph-play" aria-hidden="true"></i> <span>Start All</span></button>
+    <button id="stop-all" type="button" hidden><i class="ph ph-stop" aria-hidden="true"></i> <span>Stop All</span></button>
+    <button id="send-all" type="button" hidden title="Each connected analyzer sends the message that is open for it"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> <span>Send All</span></button>
+    <button id="options" type="button" popovertarget="options-menu" aria-label="Options" title="Options"><i class="ph ph-gear-six" aria-hidden="true"></i></button>
+    <div id="options-menu" class="menu" popover>
     <fieldset class="switch-group" aria-label="Colors">
       <label title="Light"><input type="radio" name="theme" value="light" aria-label="Light"><i class="ph ph-sun" aria-hidden="true"></i></label>
       <label title="Dark"><input type="radio" name="theme" value="dark" aria-label="Dark"><i class="ph ph-moon" aria-hidden="true"></i></label>
       <label title="System: the same as this computer"><input type="radio" name="theme" value="system" aria-label="System: the same as this computer"><i class="ph ph-desktop" aria-hidden="true"></i></label>
     </fieldset>
-    <button id="sound" type="button" aria-label="Connection sound"></button>
-    <button id="add" type="button"><i class="ph ph-plus" aria-hidden="true"></i> <span>Add Connection</span></button>
-    <button id="start-all" type="button" disabled title="Start All"><i class="ph ph-play" aria-hidden="true"></i> <span>Start All</span></button>
-    <button id="stop-all" type="button" disabled title="Stop All"><i class="ph ph-stop" aria-hidden="true"></i> <span>Stop All</span></button>
-    <button id="send-all" type="button" disabled title="Send All: each connected analyzer sends the message that is open for it"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> <span>Send All</span></button>
+      <button id="sound" type="button" aria-label="Connection sound"></button>
+      <p id="version" class="soft"></p>
+    </div>
   </header>
-  <nav id="devices" aria-label="Connections"></nav>
+  <nav id="devices" aria-label="Connections" hidden>
+    <button id="add" type="button" aria-label="Add Connection" title="Add Connection"><i class="ph ph-plus" aria-hidden="true"></i></button>
+  </nav>
 
   <main id="empty" hidden>
     <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16"/><path class="hat" d="M11.5 12L16 5l4.5 7"/></svg>
@@ -47,9 +52,11 @@
         <select id="received" aria-label="Received messages"></select>
         <button id="create" type="button"><i class="ph ph-magic-wand" aria-hidden="true"></i> <span>Create</span></button>
         <button id="open" type="button"><i class="ph ph-folder-open" aria-hidden="true"></i> <span>Open</span></button>
-        <button id="save" type="button"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span>Save</span></button>
-        <button id="clean" type="button" title="Replaces sample IDs, and removes names of patients and operators"><i class="ph ph-user-minus" aria-hidden="true"></i> <span>Remove Patient Data</span></button>
-        <button id="edit" type="button" title="Connection Settings"><i class="ph ph-gear-six" aria-hidden="true"></i> <span>Settings</span></button>
+        <button type="button" popovertarget="message-menu" aria-label="More" title="More"><i class="ph ph-dots-three" aria-hidden="true"></i></button>
+        <div id="message-menu" class="menu" popover>
+          <button id="save" type="button"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span>Save Message</span></button>
+          <button id="clean" type="button" title="Replaces sample IDs, and removes names of patients and operators"><i class="ph ph-user-minus" aria-hidden="true"></i> <span>Remove Patient Data</span></button>
+        </div>
       </div>
       <div class="screen">
         <div class="ink" aria-hidden="true"><pre id="ink"></pre></div>
@@ -59,9 +66,8 @@
         <div class="field-line">
           <b id="field-record"></b>
           <div id="field-now" aria-live="polite"></div>
-          <button id="all-fields" type="button" class="quiet" aria-pressed="false">Show Empty Fields</button>
-          <button id="read-this" type="button" class="quiet" aria-label="Explain the whole message" title="Explain the whole message"><i class="ph ph-list-magnifying-glass" aria-hidden="true"></i></button>
-          <button id="hide-fields" type="button" class="quiet" aria-controls="fields"></button>
+          <button id="read-this" type="button" aria-label="Explain the whole message" title="Explain the whole message"><i class="ph ph-list-magnifying-glass" aria-hidden="true"></i></button>
+          <button id="hide-fields" type="button" aria-controls="fields"></button>
         </div>
         <ul id="fields" aria-label="Fields of this record"></ul>
       </div>
@@ -69,32 +75,25 @@
       <label class="check" id="exact-field"><input id="exact" type="checkbox"> Send exactly as it is
         <small>Without this, AckNak makes new frames and checksums.</small></label>
       <div class="controls">
-        <fieldset id="checksum-field">
-          <legend>Checksum</legend>
-          <div class="switch-group words">
-            <label><input type="radio" name="checksum" value="astm-checksum">With</label>
-            <label><input type="radio" name="checksum" value="astm-nonchecksum">Without</label>
-          </div>
-        </fieldset>
-        <label id="how-field">How to send
-          <select id="how">
-            <option value="normal">Normal</option>
-            <option value="pieces">In small pieces, slowly</option>
-            <option value="twice">Two times</option>
-            <option value="checksum">One wrong checksum, then correct</option>
-            <option value="stop">Close the connection in the middle</option>
-          </select>
-        </label>
-        <label id="answer-field">How to answer
-          <select id="answer">
-            <option value="normal">Accept correct messages</option>
-            <option value="refuse-once">Refuse one time, then accept</option>
-            <option value="refuse">Refuse everything</option>
-            <option value="late">Answer 5 seconds late</option>
-            <option value="silent">Do not answer</option>
-            <option value="close">Close the connection</option>
-          </select>
-        </label>
+        <select id="checksum" aria-label="Checksum">
+          <option value="astm-checksum">With checksum</option>
+          <option value="astm-nonchecksum">Without checksum</option>
+        </select>
+        <select id="how" aria-label="How to send">
+          <option value="normal">Send normally</option>
+          <option value="pieces">In small pieces, slowly</option>
+          <option value="twice">Two times</option>
+          <option value="checksum">One wrong checksum, then correct</option>
+          <option value="stop">Close the connection in the middle</option>
+        </select>
+        <select id="answer" aria-label="How to answer">
+          <option value="normal">Accept correct messages</option>
+          <option value="refuse-once">Refuse one time, then accept</option>
+          <option value="refuse">Refuse everything</option>
+          <option value="late">Answer 5 seconds late</option>
+          <option value="silent">Do not answer</option>
+          <option value="close">Close the connection</option>
+        </select>
         <button id="send" type="button" class="action big"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> <span>Send</span></button>
       </div>
     </section>
@@ -102,16 +101,16 @@
     <section class="talk">
       <div class="heading">
         <h2>Conversation</h2>
-        <button id="codes" type="button" aria-pressed="true" title="Shows or hides control characters, frame numbers and checksums"><i class="ph ph-paragraph" aria-hidden="true"></i> <span>Control Characters</span></button>
-        <button id="copy" type="button" title="Copies the conversation"><i class="ph ph-copy" aria-hidden="true"></i> <span>Copy</span></button>
+        <button id="codes" type="button" aria-pressed="true" aria-label="Control Characters" title="Shows or hides control characters, frame numbers and checksums"><i class="ph ph-paragraph" aria-hidden="true"></i></button>
       </div>
       <div class="slot"></div>
       <div class="paper">
         <ol id="entries" class="entries" tabindex="0" aria-label="Conversation"></ol>
         <div class="foot">
-          <button id="save-run" type="button" class="quiet"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span>Save Run</span></button>
-          <button id="open-runs" type="button" class="quiet"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> <span>Saved Runs</span></button>
-          <button id="clear" type="button" class="quiet" title="Clears the conversation"><i class="ph ph-broom" aria-hidden="true"></i> <span>Clear</span></button>
+          <button id="open-runs" type="button"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> <span>Saved Runs</span></button>
+          <button id="save-run" type="button"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span>Save Run</span></button>
+          <button id="copy" type="button" class="brief" title="Copies the conversation"><i class="ph ph-copy" aria-hidden="true"></i> <span>Copy</span></button>
+          <button id="clear" type="button" class="brief" title="Clears the conversation"><i class="ph ph-broom" aria-hidden="true"></i> <span>Clear</span></button>
         </div>
       </div>
     </section>
@@ -134,7 +133,7 @@
     <section>
       <div class="heading">
         <h2>What It Means</h2>
-        <button id="read-empty" type="button" class="quiet" aria-pressed="false" hidden>Show Empty Fields</button>
+        <button id="read-empty" type="button" aria-pressed="false" hidden>Show Empty Fields</button>
       </div>
       <div id="read-nothing">
         <i class="ph ph-list-magnifying-glass" aria-hidden="true"></i>
@@ -202,7 +201,7 @@
       <button id="open-file" type="button"><i class="ph ph-folder-open" aria-hidden="true"></i> <span>Open File</span></button>
       <button id="close-messages" type="button">Close</button>
     </div>
-    <p id="no-messages" class="help">No saved messages yet. Select Save to keep the message that is open.</p>
+    <p id="no-messages" class="help">No saved messages yet. To keep the message that is open, select the three dots above it, then Save Message.</p>
     <ul id="message-list" class="list" aria-label="Saved messages"></ul>
   </dialog>
 
@@ -218,9 +217,9 @@
       <div class="paper">
         <ol id="run-entries" class="entries" tabindex="0" aria-label="Conversation of the saved run"></ol>
         <div class="foot">
-          <button id="copy-run" type="button" class="quiet"><i class="ph ph-copy" aria-hidden="true"></i> <span>Copy</span></button>
-          <button id="use-run" type="button" class="quiet"><i class="ph ph-arrow-u-up-left" aria-hidden="true"></i> <span>Use This Message</span></button>
-          <button id="remove-run" type="button" class="quiet"><i class="ph ph-trash" aria-hidden="true"></i> <span>Delete</span></button>
+          <button id="copy-run" type="button"><i class="ph ph-copy" aria-hidden="true"></i> <span>Copy</span></button>
+          <button id="use-run" type="button"><i class="ph ph-arrow-u-up-left" aria-hidden="true"></i> <span>Use This Message</span></button>
+          <button id="remove-run" type="button"><i class="ph ph-trash" aria-hidden="true"></i> <span>Delete</span></button>
         </div>
       </div>
     </div>

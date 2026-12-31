@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0, a new middle number can also change how something works.
 
+## 0.4.0
+
+- Calmer window. Only **Send** is a raised button, and the message has more space.
+- Colors, sound and version are in **Options**, the gear at the top.
+- **Save Message** and **Remove Patient Data** are in the menu with three dots, above the message.
+- **Connection Settings** is on the card of the connection. The **+** after the last card adds a connection.
+- **Start All** and **Stop All** show with two or more connections, and **Send All** with two or more analyzers.
+- **Show Empty Fields** is only on the screen **Read a Message**.
+- A choice that makes a fault on purpose, such as a wrong checksum, has its own color.
+- AckNak makes one sound for one connection, also on a slow computer.
+- A host reads very long messages faster.
+
 ## 0.3.0
 
 - New screen **Read a Message**. It explains every record and field of a pasted message, without a connection.

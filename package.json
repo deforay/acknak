@@ -1,7 +1,7 @@
 {
   "name": "acknak",
   "productName": "AckNak",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "ASTM and HL7 simulator. Acts as laboratory analyzers that send results, or as a host (LIS) that receives them",
   "private": true,
   "license": "AGPL-3.0-only",

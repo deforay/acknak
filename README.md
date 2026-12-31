@@ -23,8 +23,8 @@ As analyzer, connect it only to a test installation. The receiving program saves
 - It explains the record and the field at the cursor.
 - It shows a warning when a message looks wrong. You can still send it.
 - It shows the conversation with or without control characters, and copies it as text.
-- It makes a short sound when a connection starts. A button beside the colors switches the sound off.
-- It has light, dark and system colors. Light is the default. Yellow shows an analyzer, and violet shows a host.
+- It makes a short sound when a connection starts. You can switch the sound off in **Options**, the gear at the top.
+- It has light, dark and system colors. Choose them in **Options**. Light is the default. Yellow shows an analyzer, and violet shows a host.
 - It saves a run: the message and the conversation. You can open the run later and send its message again.
 - It replaces sample IDs, and removes names of patients and operators. Comments can still contain a name, so read the text.
 
@@ -82,7 +82,7 @@ npm start
 
 ## Versions
 
-The version is beside the name in the window. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+The version is in **Options**, the gear at the top. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
 ## Where it keeps the data
 

@@ -49,6 +49,7 @@ async function freePort(): Promise<number> {
   await new Promise(resolve => server.close(resolve));
   return port;
 }
+const options = () => page.getByRole('button', { name: 'Options' }).click();
 const message = () => page.getByRole('textbox', { name: 'Message' });
 const conversation = () => page.getByRole('list', { name: 'Conversation' });
 
@@ -64,7 +65,7 @@ test.afterEach(async () => {
 
 test('two instruments send at the same time, and everything is still there after a restart', async () => {
   await expect(page.getByRole('heading', { name: 'No Connections Yet' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start All' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Start All' })).toHaveCount(0);
   const [first, second] = [await tool(), await tool()];
   await add('Cobas A', 'roche-cobas-4800', first.port);
   await expect(message()).toHaveValue(/SIM-0001&ROCHE/);
@@ -110,10 +111,12 @@ test('a pasted message is checked, cleaned, saved, and sent as it is', async () 
   await expect(conversation()).toContainText('The LIS accepted the message.');
   expect(received.join('')).toBe(framed);
 
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Remove Patient Data' }).click();
   await expect(message()).not.toHaveValue(/Doe|REAL123|<VT>/);
   await expect(message()).toHaveValue(/SIM-0001/);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'Save Message' }).click();
   await page.locator('#ask-name').fill('My case');
   await page.locator('#ask-ok').click();
   await expect(page.locator('#ask')).toBeHidden();
@@ -135,10 +138,8 @@ test('names the record and the field at the cursor', async () => {
   await cursor('1250', 2);
   await expect(page.locator('#field-now')).toContainText('Test result, OBX-5 Result value');
   await expect(current()).toHaveText('OBX-5 Result value1250');
-  await message().press('End');
-  await expect(current()).toHaveText('OBX-11 Result statusfinal');
-  await page.getByRole('button', { name: 'Show Empty Fields' }).click();
-  await expect(page.getByRole('button', { name: 'OBX-8 ' })).toContainText('empty');
+  for (let count = 0; count < 4; count++) await message().press('ArrowRight');
+  await expect(current()).toHaveText('OBX-6 Unitscp/mL');
   await page.getByRole('button', { name: /OBX-3/ }).click();
   await expect(page.locator('#field-now')).toContainText('OBX-3 Test (observation ID)');
   await expect(page.locator('#field-now')).toContainText('Part 1 (Code): HIV');
@@ -214,7 +215,7 @@ test('sends ASTM with a checksum, and then without one', async () => {
     return received.join('');
   };
   expect(await sendAll()).toMatch(/\x03[0-9A-F]{2}\r\n/);
-  await page.getByRole('radio', { name: 'Without' }).check();
+  await page.getByLabel('Checksum', { exact: true }).selectOption('Without checksum');
   const plain = await sendAll();
   expect(plain).toMatch(/\x03\r\n/);
   expect(plain).not.toMatch(/\x03[0-9A-F]{2}/);
@@ -271,12 +272,14 @@ test('the example works with one click, also when its usual port is used', async
 test('is light until the person chooses dark or system, and remembers the choice', async () => {
   const colors = () => page.evaluate(() => [document.body, document.querySelector('#add-first')!].map(part => getComputedStyle(part).backgroundColor));
   const [light, dark] = [['rgb(215, 215, 215)', 'rgb(255, 201, 31)'], ['rgb(41, 41, 41)', 'rgb(243, 205, 85)']];
+  await options();
   await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
   expect(await colors()).toEqual(light);
   await page.getByRole('radio', { name: 'Dark' }).check();
   await expect.poll(colors).toEqual(dark);
   await app.close();
   await open();
+  await options();
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
   expect(await colors()).toEqual(dark);
   await page.getByRole('radio', { name: /System/ }).check();
@@ -302,7 +305,9 @@ test('makes one sound when a connection starts, and none when the sound is off',
   await page.getByRole('button', { name: 'Try an Example' }).click();
   await expect(page.locator('.device.connected')).toHaveCount(2);
   expect(await sounds()).toBe(1);
+  await options();
   await page.getByRole('button', { name: 'Connection sound' }).click();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop All' }).click();
   await expect(page.locator('.device.stopped')).toHaveCount(2);
   await page.getByRole('button', { name: 'Start All' }).click();
@@ -310,6 +315,7 @@ test('makes one sound when a connection starts, and none when the sound is off',
   expect(await sounds()).toBe(1);
   await app.close();
   await open();
+  await options();
   await expect(page.getByRole('button', { name: 'Connection sound' })).toHaveAttribute('aria-pressed', 'false');
 });
 

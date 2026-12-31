@@ -50,32 +50,51 @@ window.addEventListener('beforeunload', () => { if (saveTimer) void saveInstrume
 // ---- The devices ----
 
 const devices = new Map<string, HTMLElement>();
+const addButton = byId('add');
 function showDevices(): void {
   devices.clear();
+  byId('devices').hidden = instruments.length === 0;
   byId('devices').replaceChildren(...instruments.map(instrument => {
     const device = element('article', 'device');
     const pick = element('button', 'pick');
     pick.type = 'button';
-    pick.append(icon(isHost(instrument) ? 'hard-drives' : 'microscope'), element('strong', '', instrument.name), element('span', 'role', isHost(instrument) ? 'Host' : 'Analyzer'));
+    pick.append(icon(isHost(instrument) ? 'hard-drives' : 'microscope'), element('strong', '', instrument.name));
     pick.addEventListener('click', () => select(instrument));
     const power = element('button', 'power');
     power.type = 'button';
     power.setAttribute('role', 'switch');
     power.ariaLabel = `${instrument.name} on`;
     power.addEventListener('click', () => void (stateOf(instrument.id) === 'stopped' ? simulator.start(instrument.id) : simulator.stop(instrument.id)));
+    const edit = element('button', 'edit');
+    edit.type = 'button';
+    edit.ariaLabel = edit.title = 'Connection Settings';
+    edit.append(icon('gear-six'));
+    edit.addEventListener('click', () => openSettings(instrument));
     const display = element('div', 'display');
     const client = instrument.mode === 'client';
     const mode = element('span', 'mode');
-    mode.append(icon(client ? 'plug' : 'broadcast'), client ? 'TCP client' : 'TCP server');
+    mode.append(icon(client ? 'plug' : 'broadcast'), ` ${client ? 'TCP client' : 'TCP server'}`);
     const address = element('span', 'address', `${instrument.host.includes(':') ? `[${instrument.host}]` : instrument.host}:${instrument.port}`);
     address.title = `${client ? 'Connects to' : 'Waits on'} ${instrument.host}, port ${instrument.port}`;
-    display.append(element('span', 'led'), element('span', 'state'), address, mode, element('span', 'protocol', PROTOCOLS[instrument.protocol].split(' ')[0]), element('div', 'travel out'), element('div', 'travel in'));
-    device.append(pick, power, display);
+    display.append(element('span', 'led'), element('span', 'state'), address, element('span', '', isHost(instrument) ? 'Host' : 'Analyzer'), mode, element('span', '', PROTOCOLS[instrument.protocol].split(' ')[0]));
+    const track = element('div', 'track');
+    track.append(element('div', 'travel out'), element('div', 'travel in'));
+    device.append(pick, edit, power, display, track);
     devices.set(instrument.id, device);
     return device;
-  }));
+  }), addButton);
   instruments.forEach(({ id }) => showState(id));
-  if (instruments.length === 0) for (const id of ['start-all', 'stop-all', 'send-all']) byId<HTMLButtonElement>(id).disabled = true;
+  showAllButtons();
+}
+
+/** With one connection, its own switch and Send are enough. */
+function showAllButtons(): void {
+  const runs = instruments.some(({ id }) => stateOf(id) !== 'stopped');
+  const analyzers = instruments.filter(instrument => !isHost(instrument));
+  byId('start-all').hidden = instruments.length < 2 || runs;
+  byId('stop-all').hidden = instruments.length < 2 || !runs;
+  byId('send-all').hidden = analyzers.length < 2;
+  byId<HTMLButtonElement>('send-all').disabled = !analyzers.some(({ id }) => stateOf(id) === 'connected');
 }
 
 function showState(id: string): void {
@@ -89,9 +108,7 @@ function showState(id: string): void {
     device.querySelector('.state')!.textContent = sending.has(id) ? 'Sending' : failed ? 'Cannot start' : STATES[state];
     device.classList.toggle('failed', failed);
   }
-  byId<HTMLButtonElement>('start-all').disabled = instruments.every(instrument => stateOf(instrument.id) !== 'stopped');
-  byId<HTMLButtonElement>('stop-all').disabled = instruments.every(instrument => stateOf(instrument.id) === 'stopped');
-  byId<HTMLButtonElement>('send-all').disabled = !instruments.some(instrument => !isHost(instrument) && stateOf(instrument.id) === 'connected');
+  showAllButtons();
   if (id !== selected?.id) return;
   const busy = sending.has(id);
   byId('bench').classList.toggle('sending', busy);
@@ -113,12 +130,12 @@ function select(instrument: InstrumentSettings | undefined): void {
 
   const host = isHost();
   byId('message-title').textContent = host ? 'Received' : 'Message';
-  for (const id of ['create', 'open', 'clean', 'how-field', 'send']) byId(id).hidden = host;
-  for (const id of ['received', 'answer-field']) byId(id).hidden = !host;
+  for (const id of ['create', 'open', 'clean', 'how', 'send']) byId(id).hidden = host;
+  for (const id of ['received', 'answer']) byId(id).hidden = !host;
   text.readOnly = host;
   text.placeholder = host ? 'Waiting for a message from an analyzer.' : 'Select Create to make a message, or type or paste your own message here.';
-  byId('checksum-field').hidden = instrument.protocol === 'hl7';
-  if (instrument.protocol !== 'hl7') choose('checksum', instrument.protocol);
+  byId('checksum').hidden = instrument.protocol === 'hl7';
+  if (instrument.protocol !== 'hl7') byId('checksum').value = instrument.protocol;
   if (host) {
     byId<HTMLSelectElement>('answer').value = instrument.answer;
     showReceived();
@@ -164,7 +181,6 @@ function showResults(): void {
 // ---- The field at the cursor ----
 
 let explained = 0;
-let showsEmpty = false;
 let showsFields = localStorage.getItem('fields') !== 'hidden';
 async function explainField(): Promise<void> {
   const mine = ++explained;
@@ -172,7 +188,7 @@ async function explainField(): Promise<void> {
   if (mine !== explained) return;
   byId('field-panel').hidden = !text.value;
   byId('field-record').hidden = !found;
-  byId('all-fields').hidden = byId('fields').hidden = !found || !showsFields;
+  byId('fields').hidden = !found || !showsFields;
   if (!found) {
     screen.mark(null);
     byId('fields').replaceChildren();
@@ -187,7 +203,7 @@ async function explainField(): Promise<void> {
   value.append(element('code', '', current.value || 'empty'), more);
   value.title = current.value;
   byId('field-now').replaceChildren(element('span', 'title', `${found.recordName}, ${current.id} ${current.name}`), value);
-  byId('fields').replaceChildren(...found.fields.filter((field, index) => index > 0 && (field.value || field === current || showsEmpty)).map(field => {
+  byId('fields').replaceChildren(...found.fields.filter((field, index) => index > 0 && (field.value || field === current)).map(field => {
     const tile = element('li', field.value ? '' : 'none');
     if (field === current) tile.setAttribute('aria-current', 'true');
     const button = fieldRow(field, field.meaning || field.value || 'empty');
@@ -226,12 +242,6 @@ function showView(view: 'connections' | 'reader', message?: string): void {
 }
 document.querySelectorAll<HTMLInputElement>('input[name=view]').forEach(field => field.addEventListener('change', () => showView(field.value as 'connections' | 'reader')));
 byId('read-this').addEventListener('click', () => showView('reader', text.value));
-byId('all-fields').addEventListener('click', () => {
-  showsEmpty = !showsEmpty;
-  byId('all-fields').setAttribute('aria-pressed', String(showsEmpty));
-  byId('all-fields').textContent = showsEmpty ? 'Hide Empty Fields' : 'Show Empty Fields';
-  void explainField();
-});
 
 let checked = 0;
 async function checkMessage(notice = ''): Promise<void> {
@@ -249,8 +259,8 @@ async function checkMessage(notice = ''): Promise<void> {
 /** A message that is sent exactly as it is keeps its own checksums. */
 function showChecksum(): void {
   const exact = !isHost() && selected!.exact && !byId('exact-field').hidden;
-  byId<HTMLFieldSetElement>('checksum-field').disabled = exact;
-  byId('checksum-field').title = exact ? 'A message that is sent exactly as it is keeps its own checksums' : 'Use the same setting on the other side';
+  byId('checksum').disabled = exact;
+  byId('checksum').title = exact ? 'A message that is sent exactly as it is keeps its own checksums' : 'Use the same setting on the other side';
 }
 
 function setMessage(message: string, exact = false, notice = ''): void {
@@ -296,7 +306,8 @@ async function copyLog(log: LogEntry[], button: HTMLElement): Promise<void> {
   await simulator.copy(logText(log));
   const label = button.querySelector('span')!;
   label.textContent = 'Copied';
-  setTimeout(() => { label.textContent = 'Copy'; }, 1200);
+  button.classList.add('done');
+  setTimeout(() => { label.textContent = 'Copy'; button.classList.remove('done'); }, 1200);
 }
 
 function entryLine(entry: LogEntry, isNew: boolean): HTMLLIElement {
@@ -654,13 +665,13 @@ byId('exact').addEventListener('change', () => {
   saveSoon();
   showChecksum();
 });
-document.querySelectorAll('input[name=checksum]').forEach(field => field.addEventListener('change', async () => {
-  selected!.protocol = chosen('checksum') as Protocol;
+byId('checksum').addEventListener('change', async () => {
+  selected!.protocol = byId('checksum').value as Protocol;
   // The main program reads the protocol from the saved settings
   await saveInstruments();
   byId<HTMLSelectElement>('how').querySelector<HTMLOptionElement>('[value=checksum]')!.disabled = selected!.protocol !== 'astm-checksum';
   if (byId<HTMLSelectElement>('how').selectedOptions[0]?.disabled) byId<HTMLSelectElement>('how').value = 'normal';
-}));
+});
 byId<HTMLSelectElement>('answer').addEventListener('change', () => {
   selected!.answer = byId<HTMLSelectElement>('answer').value as HowToAnswer;
   void saveInstruments();
@@ -689,11 +700,11 @@ byId('save').addEventListener('click', async () => {
 
 // ---- Buttons ----
 
-byId('add').addEventListener('click', () => openSettings(null));
+addButton.addEventListener('click', () => openSettings(null));
 byId('add-first').addEventListener('click', () => openSettings(null));
-byId('edit').addEventListener('click', () => openSettings(selected!));
 byId('start-all').addEventListener('click', () => instruments.filter(({ id }) => stateOf(id) === 'stopped').forEach(({ id }) => void simulator.start(id)));
 byId('stop-all').addEventListener('click', () => instruments.forEach(({ id }) => void simulator.stop(id)));
+byId('message-menu').addEventListener('click', () => byId('message-menu').hidePopover());
 byId('send').addEventListener('click', () => void send(selected!, byId<HTMLSelectElement>('how').value as HowToSend));
 byId('send-all').addEventListener('click', () => instruments
   .filter(instrument => !isHost(instrument) && stateOf(instrument.id) === 'connected' && !sending.has(instrument.id)).forEach(instrument => void send(instrument, 'normal')));
@@ -720,8 +731,8 @@ function ping(): void {
 function showSound(): void {
   const button = byId('sound');
   button.setAttribute('aria-pressed', String(sound));
-  button.title = sound ? 'Sound on: AckNak makes a short sound when a connection starts' : 'Sound off';
-  button.replaceChildren(icon(sound ? 'speaker-high' : 'speaker-slash'));
+  button.title = 'A short sound when a connection starts';
+  button.replaceChildren(icon(sound ? 'speaker-high' : 'speaker-slash'), sound ? 'Sound On' : 'Sound Off');
 }
 byId('sound').addEventListener('click', () => {
   sound = !sound;
@@ -746,7 +757,7 @@ byId('sample-id').value = 'SIM-0001';
 const start = await simulator.load();
 ({ instruments, messages, types } = start);
 Object.entries(start.states).forEach(([id, state]) => states.set(id, state));
-byId('version').textContent = start.version;
+byId('version').textContent = `Version ${start.version}`;
 addresses = start.addresses;
 choose('theme', start.theme);
 showDevices();
